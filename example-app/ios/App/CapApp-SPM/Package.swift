@@ -12,16 +12,14 @@ let package = Package(
     ],
     dependencies: [
         .package(name: "capacitor-ios", path: "../../../node_modules/@capacitor/ios"),
-        .package(name: "CapgoCapacitorPdfViewer", path: "../../../node_modules/.bun/@capgo+capacitor-pdf-viewer@file+../node_modules/@capgo/capacitor-pdf-viewer"),
-        .package(name: "CapgoCapacitorUpdater", path: "../../../node_modules/.bun/@capgo+capacitor-updater@8.54.2+2e013bd82127cb03/node_modules/@capgo/capacitor-updater")
+        .package(name: "CapgoCapacitorPdfViewer", path: "../../../node_modules/.bun/@capgo+capacitor-pdf-viewer@file+../node_modules/@capgo/capacitor-pdf-viewer")
     ],
     targets: [
         .target(
             name: "CapApp-SPM",
             dependencies: [
                 .product(name: "Capacitor", package: "capacitor-ios"),
-                .product(name: "CapgoCapacitorPdfViewer", package: "CapgoCapacitorPdfViewer"),
-                .product(name: "CapgoCapacitorUpdater", package: "CapgoCapacitorUpdater")
+                .product(name: "CapgoCapacitorPdfViewer", package: "CapgoCapacitorPdfViewer")
             ]
         )
     ]
