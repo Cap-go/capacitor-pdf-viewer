@@ -2,7 +2,8 @@ package app.capgo.pdfviewer
 
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.util.TypedValue
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -337,8 +338,8 @@ class PdfViewerPlugin : Plugin() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     /**
-     * Material close affordance: 48dp touch target, borderless ripple, TalkBack label, white icon so it
-     * stays legible on the black viewer background.
+     * Material close affordance: 48dp touch target, ripple, TalkBack label. The white icon sits on a
+     * translucent dark circular scrim so it stays legible over any page content (white pages included).
      */
     private fun createCloseButton(container: FrameLayout): ImageButton {
         val close = ImageButton(context)
@@ -349,12 +350,11 @@ class PdfViewerPlugin : Plugin() {
         close.minimumHeight = dp(CLOSE_TARGET_DP)
         close.contentDescription = context.getString(R.string.capgo_pdf_viewer_close)
         close.tooltipText = close.contentDescription
-        val ripple = TypedValue()
-        if (context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)) {
-            close.setBackgroundResource(ripple.resourceId)
-        } else {
-            close.setBackgroundColor(Color.TRANSPARENT)
+        val scrim = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(CLOSE_SCRIM_COLOR)
         }
+        close.background = RippleDrawable(ColorStateList.valueOf(CLOSE_RIPPLE_COLOR), scrim, null)
         close.setOnClickListener { dismiss(emitClose = true) }
 
         // The container is added to the WebView's parent, which may be drawn edge-to-edge: keep the button
@@ -630,5 +630,7 @@ class PdfViewerPlugin : Plugin() {
         const val CLOSE_TARGET_DP = 48
         const val CLOSE_MARGIN_DP = 8
         const val FADE_IN_MS = 220L
+        const val CLOSE_SCRIM_COLOR = 0x8C000000.toInt() // black @ 55%
+        const val CLOSE_RIPPLE_COLOR = 0x40FFFFFF // white @ 25%
     }
 }
