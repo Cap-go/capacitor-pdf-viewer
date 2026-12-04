@@ -126,6 +126,23 @@ describe('PdfViewerWeb', () => {
     expect(sibling.hasAttribute('inert')).toBe(false);
   });
 
+  it('moves focus out on hide and back into the dialog on show', async () => {
+    const trigger = document.createElement('button');
+    const other = document.createElement('button');
+    document.body.append(trigger, other);
+    trigger.focus();
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    const closeBtn = document.querySelector('button[aria-label="Close PDF viewer"]');
+    expect(document.activeElement).toBe(closeBtn);
+    await viewer.hide();
+    expect(document.activeElement).toBe(trigger);
+    other.focus();
+    await viewer.show();
+    expect(document.activeElement).toBe(closeBtn);
+    await viewer.close();
+    expect(document.activeElement).toBe(other);
+  });
+
   it('resolves a concurrent close only after the overlay is removed', async () => {
     await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
     const first = viewer.close();

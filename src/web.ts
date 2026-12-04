@@ -227,10 +227,14 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     }
     const overlay = this.overlay;
     const target = overlay ?? this.frame;
+    const hadFocus = !!overlay && overlay.contains(document.activeElement);
     target.style.visibility = 'hidden';
-    // A hidden overlay must not keep the app behind it inert.
+    // A hidden overlay must not keep the app behind it inert, nor leave focus on an invisible control.
     this.releaseBackground?.();
     this.releaseBackground = null;
+    if (hadFocus && this.restoreFocusTo?.isConnected) {
+      this.restoreFocusTo.focus({ preventScroll: true });
+    }
   }
 
   async show(): Promise<void> {
@@ -241,7 +245,14 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     const target = overlay ?? this.frame;
     target.style.visibility = 'visible';
     if (overlay && !this.releaseBackground) {
+      // Re-enter the modal: remember where focus is now (the app may have moved it while hidden),
+      // make the page inert again and move focus back into the dialog.
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && !overlay.contains(active) && active !== document.body) {
+        this.restoreFocusTo = active;
+      }
       this.releaseBackground = makeBackgroundInert(overlay);
+      overlay.querySelector<HTMLElement>(`.${OVERLAY_CLASS}__close`)?.focus({ preventScroll: true });
     }
   }
 
