@@ -37,6 +37,12 @@ internal object PdfViewerHelpers {
         return clamped - 1
     }
 
+    /**
+     * How much of a system bar / cutout inset (px, from the window edge) still overlaps a view whose edge
+     * sits [viewOffsetFromEdge] px from that same window edge. Never negative.
+     */
+    fun insetOverlap(inset: Int, viewOffsetFromEdge: Int): Int = (inset - viewOffsetFromEdge).coerceAtLeast(0)
+
     fun oneBasedPage(fromIndex: Int, pageCount: Int): Int {
         if (pageCount <= 0) return 1
         val clamped = fromIndex.coerceIn(0, pageCount - 1)
