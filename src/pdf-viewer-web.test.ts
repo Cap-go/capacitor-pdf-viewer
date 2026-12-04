@@ -85,6 +85,51 @@ describe('PdfViewerWeb', () => {
     }
   });
 
+  it('makes the page behind the overlay inert and restores it on close', async () => {
+    const background = document.createElement('main');
+    const alreadyInert = document.createElement('aside');
+    alreadyInert.setAttribute('inert', '');
+    document.body.append(background, alreadyInert);
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    expect(background.hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('[role="dialog"]')?.hasAttribute('inert')).toBe(false);
+    await viewer.close();
+    expect(background.hasAttribute('inert')).toBe(false);
+    expect(alreadyInert.hasAttribute('inert')).toBe(true);
+  });
+
+  it('resolves a concurrent close only after the overlay is removed', async () => {
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    const first = viewer.close();
+    await viewer.close();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await first;
+  });
+
+  it('finishes a pending close before a new open captures focus', async () => {
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    trigger.focus();
+    const events: string[] = [];
+    const onClose = await viewer.addListener('close', () => events.push('close'));
+    const onLoad = await viewer.addListener('load', () => events.push('load'));
+    try {
+      await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+      events.length = 0;
+      const closing = viewer.close();
+      await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+      await closing;
+      expect(events).toEqual(['close', 'load']);
+      expect(document.querySelectorAll('[role="dialog"]').length).toBe(1);
+      expect(document.activeElement).toBe(document.querySelector('button[aria-label="Close PDF viewer"]'));
+      await viewer.close();
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      await onClose.remove();
+      await onLoad.remove();
+    }
+  });
+
   it('ignores Escape while the overlay is hidden', async () => {
     await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
     await viewer.hide();

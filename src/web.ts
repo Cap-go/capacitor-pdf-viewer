@@ -22,6 +22,8 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
   private openToken = 0;
   private restoreFocusTo: HTMLElement | null = null;
   private removeKeyListener: (() => void) | null = null;
+  private releaseBackground: (() => void) | null = null;
+  private pendingExit: Promise<void> | null = null;
 
   private rejectUnderWebView(options: OpenPdfOptions): void {
     if (options.toBack === true || options.mode === 'underWebView') {
@@ -55,6 +57,10 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
 
     const token = ++this.openToken;
     await this.closeInternal(false);
+    // Let an animated close finish first, so it can't restore focus behind (or emit close after) this viewer.
+    if (this.pendingExit) {
+      await this.pendingExit;
+    }
 
     const sourceType = options.sourceType ?? inferSourceType(options.source);
 
@@ -116,10 +122,11 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
         wrap.appendChild(frame);
         host.appendChild(toolbar);
         host.appendChild(wrap);
+        this.restoreFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         document.body.appendChild(host);
         animateOverlay(host, 'enter');
         this.trapOverlayKeys(host);
-        this.restoreFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        this.releaseBackground = makeBackgroundInert(host);
         closeBtn.focus({ preventScroll: true });
       }
 
@@ -146,7 +153,18 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
 
   async close(): Promise<void> {
     this.openToken += 1;
-    await this.closeInternal(true, true);
+    // Chain onto any exit still animating so every close() resolves only once the overlay is gone.
+    const previous = this.pendingExit;
+    const exit = this.closeInternal(true, true);
+    const settled = Promise.all([previous, exit]).then(() => undefined);
+    this.pendingExit = settled;
+    try {
+      await settled;
+    } finally {
+      if (this.pendingExit === settled) {
+        this.pendingExit = null;
+      }
+    }
   }
 
   async goToPage(options: GoToPageOptions): Promise<void> {
@@ -246,6 +264,8 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
   private async closeInternal(emit: boolean, animate = false): Promise<void> {
     this.removeKeyListener?.();
     this.removeKeyListener = null;
+    this.releaseBackground?.();
+    this.releaseBackground = null;
     const overlay = this.host?.parentElement === document.body ? this.host : null;
     const frame = this.frame;
     const host = this.host;
@@ -274,6 +294,23 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
       this.notifyListeners('close', {});
     }
   }
+}
+
+/**
+ * Make every other top-level body child inert while the modal overlay is open, so Tab / Shift+Tab and
+ * assistive tech stay inside the dialog (close button + PDF frame). Returns a function that restores
+ * only the elements this call changed.
+ */
+function makeBackgroundInert(overlay: HTMLElement): () => void {
+  const changed: Element[] = [];
+  Array.from(document.body.children).forEach((child) => {
+    if (child === overlay || child.hasAttribute('inert') || child.tagName === 'SCRIPT' || child.tagName === 'STYLE') {
+      return;
+    }
+    child.setAttribute('inert', '');
+    changed.push(child);
+  });
+  return () => changed.forEach((child) => child.removeAttribute('inert'));
 }
 
 const OVERLAY_CLASS = 'capgo-pdf-viewer-overlay';

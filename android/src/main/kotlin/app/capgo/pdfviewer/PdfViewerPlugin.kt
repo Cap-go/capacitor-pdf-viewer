@@ -198,6 +198,8 @@ class PdfViewerPlugin : Plugin() {
         bridge.activity.runOnUiThread {
             container.visibility = View.INVISIBLE
             touchRouter?.setRoutingEnabled(false)
+            // A hidden viewer must not swallow Back: let the app's own back handling run.
+            backCallback?.isEnabled = false
             call.resolve()
         }
     }
@@ -212,6 +214,7 @@ class PdfViewerPlugin : Plugin() {
         bridge.activity.runOnUiThread {
             container.visibility = View.VISIBLE
             touchRouter?.setRoutingEnabled(true)
+            backCallback?.isEnabled = true
             touchRouter?.refreshOverlayRegions()
             call.resolve()
         }
