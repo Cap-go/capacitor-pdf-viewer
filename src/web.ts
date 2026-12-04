@@ -304,8 +304,12 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
         overlay.style.pointerEvents = 'none';
         await animateOverlay(overlay, 'exit');
       }
+      // Only hand focus back when the outgoing overlay still owns it. If the app moved focus elsewhere
+      // (e.g. after hide()), leave it where the app put it.
+      const active = document.activeElement;
+      const overlayOwnsFocus = !active || active === document.body || overlay.contains(active);
       overlay.remove();
-      if (restoreFocusTo?.isConnected) {
+      if (overlayOwnsFocus && restoreFocusTo?.isConnected) {
         restoreFocusTo.focus({ preventScroll: true });
       }
     } else {

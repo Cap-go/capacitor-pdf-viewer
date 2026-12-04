@@ -143,6 +143,27 @@ describe('PdfViewerWeb', () => {
     expect(document.activeElement).toBe(other);
   });
 
+  it('leaves app focus alone when closing a hidden viewer', async () => {
+    const trigger = document.createElement('button');
+    const other = document.createElement('button');
+    document.body.append(trigger, other);
+    trigger.focus();
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    await viewer.hide();
+    other.focus();
+    await viewer.close();
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('restores focus to the opener when the visible viewer closes', async () => {
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    trigger.focus();
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    await viewer.close();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('resolves a concurrent close only after the overlay is removed', async () => {
     await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
     const first = viewer.close();
