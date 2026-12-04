@@ -15,6 +15,8 @@ import { inferSourceType, sourceToBlobUrl } from './source-utils';
 
 export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
   private host: HTMLElement | null = null;
+  /** The fullscreen overlay we created; null for inline mode, whose host is the app's own element. */
+  private overlay: HTMLElement | null = null;
   private frame: HTMLIFrameElement | null = null;
   private revokeUrl: (() => void) | null = null;
   private page = 1;
@@ -131,6 +133,7 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
       }
 
       this.host = host;
+      this.overlay = mode === 'inline' ? null : host;
       this.frame = frame;
       this.pageCount = 1;
       const result = { pageCount: this.pageCount, page: this.page };
@@ -222,7 +225,7 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     if (!this.frame) {
       throw new Error('No PDF is open');
     }
-    const overlay = this.host?.parentElement === document.body ? this.host : null;
+    const overlay = this.overlay;
     const target = overlay ?? this.frame;
     target.style.visibility = 'hidden';
     // A hidden overlay must not keep the app behind it inert.
@@ -234,7 +237,7 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     if (!this.frame) {
       throw new Error('No PDF is open');
     }
-    const overlay = this.host?.parentElement === document.body ? this.host : null;
+    const overlay = this.overlay;
     const target = overlay ?? this.frame;
     target.style.visibility = 'visible';
     if (overlay && !this.releaseBackground) {
@@ -274,12 +277,13 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     this.removeKeyListener = null;
     this.releaseBackground?.();
     this.releaseBackground = null;
-    const overlay = this.host?.parentElement === document.body ? this.host : null;
+    const overlay = this.overlay;
     const frame = this.frame;
     const host = this.host;
     const restoreFocusTo = this.restoreFocusTo;
     this.frame = null;
     this.host = null;
+    this.overlay = null;
     this.restoreFocusTo = null;
     const revoke = this.revokeUrl;
     this.revokeUrl = null;

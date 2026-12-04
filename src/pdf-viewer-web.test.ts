@@ -111,6 +111,21 @@ describe('PdfViewerWeb', () => {
     expect(background.hasAttribute('inert')).toBe(false);
   });
 
+  it('never makes the page inert for an inline viewer hosted by a direct body child', async () => {
+    const target = document.createElement('div');
+    target.id = 'inline-pdf';
+    const sibling = document.createElement('main');
+    document.body.append(target, sibling);
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'inline', elementId: 'inline-pdf' });
+    await viewer.hide();
+    await viewer.show();
+    expect(sibling.hasAttribute('inert')).toBe(false);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await viewer.close();
+    expect(target.isConnected).toBe(true);
+    expect(sibling.hasAttribute('inert')).toBe(false);
+  });
+
   it('resolves a concurrent close only after the overlay is removed', async () => {
     await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
     const first = viewer.close();
