@@ -222,16 +222,24 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     if (!this.frame) {
       throw new Error('No PDF is open');
     }
-    const target = this.host?.parentElement === document.body ? this.host : this.frame;
+    const overlay = this.host?.parentElement === document.body ? this.host : null;
+    const target = overlay ?? this.frame;
     target.style.visibility = 'hidden';
+    // A hidden overlay must not keep the app behind it inert.
+    this.releaseBackground?.();
+    this.releaseBackground = null;
   }
 
   async show(): Promise<void> {
     if (!this.frame) {
       throw new Error('No PDF is open');
     }
-    const target = this.host?.parentElement === document.body ? this.host : this.frame;
+    const overlay = this.host?.parentElement === document.body ? this.host : null;
+    const target = overlay ?? this.frame;
     target.style.visibility = 'visible';
+    if (overlay && !this.releaseBackground) {
+      this.releaseBackground = makeBackgroundInert(overlay);
+    }
   }
 
   async updateLayout(options: PdfLayoutOptions): Promise<void> {

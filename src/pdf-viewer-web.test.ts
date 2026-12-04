@@ -98,6 +98,19 @@ describe('PdfViewerWeb', () => {
     expect(alreadyInert.hasAttribute('inert')).toBe(true);
   });
 
+  it('releases background inertness while the overlay is hidden', async () => {
+    const background = document.createElement('main');
+    document.body.appendChild(background);
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    expect(background.hasAttribute('inert')).toBe(true);
+    await viewer.hide();
+    expect(background.hasAttribute('inert')).toBe(false);
+    await viewer.show();
+    expect(background.hasAttribute('inert')).toBe(true);
+    await viewer.close();
+    expect(background.hasAttribute('inert')).toBe(false);
+  });
+
   it('resolves a concurrent close only after the overlay is removed', async () => {
     await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
     const first = viewer.close();
