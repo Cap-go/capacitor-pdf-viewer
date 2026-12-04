@@ -114,6 +114,9 @@ export interface OpenPdfOptions {
    * On web, `nativeUi: false` with `mode: 'fullscreen'` is rejected. Use `inline` mode with `elementId`,
    * or keep `nativeUi` enabled.
    *
+   * With native UI in fullscreen mode, the viewer can also be dismissed (emitting `close`) by the Android
+   * system back gesture, the iOS VoiceOver escape gesture or hardware Esc key, and Escape on web.
+   *
    * @since 8.0.0
    */
   nativeUi?: boolean;

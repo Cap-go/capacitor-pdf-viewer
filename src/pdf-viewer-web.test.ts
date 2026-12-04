@@ -54,6 +54,45 @@ describe('PdfViewerWeb', () => {
     expect(document.querySelector('iframe[title="PDF Viewer"]')).toBe(frameBefore);
   });
 
+  it('renders an accessible fullscreen overlay and moves focus into it', async () => {
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    trigger.focus();
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.getAttribute('aria-modal')).toBe('true');
+    const closeBtn = document.querySelector('button[aria-label="Close PDF viewer"]');
+    expect(closeBtn).not.toBeNull();
+    expect(document.activeElement).toBe(closeBtn);
+    await viewer.close();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('closes the fullscreen overlay on Escape', async () => {
+    let closed = 0;
+    const handle = await viewer.addListener('close', () => {
+      closed += 1;
+    });
+    try {
+      await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(document.querySelector('iframe[title="PDF Viewer"]')).toBeNull();
+      expect(closed).toBe(1);
+    } finally {
+      await handle.remove();
+    }
+  });
+
+  it('ignores Escape while the overlay is hidden', async () => {
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    await viewer.hide();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.querySelector('iframe[title="PDF Viewer"]')).not.toBeNull();
+  });
+
   it('opens url sources with forwarded headers', async () => {
     const pdfBytes = Uint8Array.from(atob(SAMPLE_PDF_BASE64), (char) => char.charCodeAt(0));
     const originalFetch = globalThis.fetch;
