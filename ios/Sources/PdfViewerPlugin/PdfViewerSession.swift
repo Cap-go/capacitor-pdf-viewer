@@ -287,27 +287,36 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
 
     private func attachFullscreen(view: PDFView, showNativeUi: Bool) {
         guard let hostController else { return }
-        let controller = UIViewController()
+        let controller = PdfFullscreenViewController()
         controller.view.backgroundColor = .systemBackground
         view.translatesAutoresizingMaskIntoConstraints = false
         controller.view.addSubview(view)
 
         var topAnchor = controller.view.safeAreaLayoutGuide.topAnchor
         if showNativeUi {
+            controller.onEscape = { [weak self] in self?.dismiss(emitClose: true) }
             let closeButton = UIButton(type: .system)
             closeButton.setTitle("Close", for: .normal)
+            closeButton.accessibilityLabel = "Close PDF viewer"
+            closeButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .body)
+            closeButton.titleLabel?.adjustsFontForContentSizeCategory = true
             closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
             closeButton.translatesAutoresizingMaskIntoConstraints = false
             controller.view.addSubview(closeButton)
+            let safeArea = controller.view.safeAreaLayoutGuide
             NSLayoutConstraint.activate([
-                closeButton.topAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.topAnchor, constant: 8),
-                closeButton.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor, constant: -16),
+                closeButton.topAnchor.constraint(equalTo: safeArea.topAnchor, constant: 2),
+                // Follow the safe area horizontally too so the button clears the notch / rounded corners in landscape.
+                closeButton.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor, constant: -16),
+                // 44pt minimum hit target (HIG).
+                closeButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+                closeButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
             ])
             topAnchor = closeButton.bottomAnchor
         }
 
         NSLayoutConstraint.activate([
-            view.topAnchor.constraint(equalTo: topAnchor, constant: showNativeUi ? 8 : 0),
+            view.topAnchor.constraint(equalTo: topAnchor, constant: showNativeUi ? 2 : 0),
             view.leadingAnchor.constraint(equalTo: controller.view.leadingAnchor),
             view.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor),
             view.bottomAnchor.constraint(equalTo: controller.view.bottomAnchor),
@@ -522,5 +531,39 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
 
     @objc private func closeTapped() {
         dismiss(emitClose: true)
+    }
+}
+
+/// Fullscreen host that maps the VoiceOver escape gesture (two-finger scrub) and a hardware-keyboard Esc
+/// to the viewer's close action when native UI is shown.
+final class PdfFullscreenViewController: UIViewController {
+    var onEscape: (() -> Void)?
+
+    override var canBecomeFirstResponder: Bool {
+        onEscape != nil
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        guard onEscape != nil else { return nil }
+        let command = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleEscape))
+        command.discoverabilityTitle = "Close"
+        return [command]
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if onEscape != nil {
+            becomeFirstResponder()
+        }
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        guard let onEscape else { return false }
+        onEscape()
+        return true
+    }
+
+    @objc private func handleEscape() {
+        onEscape?()
     }
 }
