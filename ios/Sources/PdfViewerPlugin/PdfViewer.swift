@@ -33,6 +33,16 @@ import UIKit
     }
 
     /// Convert a 0-based PDFKit page index to a 1-based page number.
+    /// Absolute PDFKit scale for a `setZoom` level (relative to the fit scale), never below 0.1.
+    public static func appliedScale(relativeZoom: CGFloat, baseScale: CGFloat) -> CGFloat {
+        max(0.1, baseScale * relativeZoom)
+    }
+
+    /// Zoom relative to the fit scale, as reported by `zoomChange`.
+    public static func relativeZoom(scaleFactor: CGFloat, baseScale: CGFloat) -> CGFloat {
+        scaleFactor / max(baseScale, 0.01)
+    }
+
     public static func oneBasedPage(fromIndex index: Int, pageCount: Int) -> Int {
         guard pageCount > 0 else { return 1 }
         let clamped = max(0, min(index, pageCount - 1))

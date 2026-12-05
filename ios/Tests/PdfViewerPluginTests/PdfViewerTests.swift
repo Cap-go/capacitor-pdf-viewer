@@ -53,4 +53,29 @@ class PdfViewerTests: XCTestCase {
         let implementation = PdfViewer()
         XCTAssertEqual(implementation.getPluginVersion(), "native")
     }
+
+    func testSizeTrackingIgnoresFirstLayoutAndJitter() {
+        XCTAssertFalse(PdfSizeTrackingView.isMeaningfulChange(from: .zero, to: CGSize(width: 466, height: 678)))
+        XCTAssertFalse(PdfSizeTrackingView.isMeaningfulChange(
+            from: CGSize(width: 466, height: 678),
+            to: CGSize(width: 466.2, height: 678)
+        ))
+    }
+
+    func testSizeTrackingReportsFoldAndUnfold() {
+        let cover = CGSize(width: 466, height: 678)
+        let inner = CGSize(width: 951, height: 669)
+        XCTAssertTrue(PdfSizeTrackingView.isMeaningfulChange(from: cover, to: inner))
+        XCTAssertTrue(PdfSizeTrackingView.isMeaningfulChange(from: inner, to: cover))
+    }
+
+    func testAppliedScaleClampsAndRelativeZoomReportsTheClampedValue() {
+        // baseScale 0.5, requested 0.1 -> absolute 0.05 is clamped to 0.1, i.e. 0.2 relative to the fit scale.
+        let applied = PdfViewer.appliedScale(relativeZoom: 0.1, baseScale: 0.5)
+        XCTAssertEqual(applied, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(PdfViewer.relativeZoom(scaleFactor: applied, baseScale: 0.5), 0.2, accuracy: 0.0001)
+        // Unclamped zoom round-trips.
+        let doubled = PdfViewer.appliedScale(relativeZoom: 2, baseScale: 0.5)
+        XCTAssertEqual(PdfViewer.relativeZoom(scaleFactor: doubled, baseScale: 0.5), 2, accuracy: 0.0001)
+    }
 }

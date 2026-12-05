@@ -36,6 +36,52 @@ class PdfViewerHelpersTest {
     }
 
     @Test
+    fun scrollAnchor_keepsPageAndFractionAcrossRelayout() {
+        // Narrow (folded) layout: 3 pages of 1000px with an 8px gap.
+        val narrowOffsets = floatArrayOf(0f, 1008f, 2016f)
+        val narrowHeights = floatArrayOf(1000f, 1000f, 1000f)
+        val (index, fraction) = PdfViewerHelpers.scrollAnchor(narrowOffsets, narrowHeights, 1508f)
+        assertEquals(1, index)
+        assertEquals(0.5f, fraction, 0.0001f)
+
+        // Wide (unfolded) layout: the same pages are twice as tall.
+        val wideOffsets = floatArrayOf(0f, 2008f, 4016f)
+        val wideHeights = floatArrayOf(2000f, 2000f, 2000f)
+        assertEquals(3008f, PdfViewerHelpers.scrollForAnchor(wideOffsets, wideHeights, index, fraction), 0.0001f)
+    }
+
+    @Test
+    fun scrollAnchor_handlesTopGapAndEmptyLayouts() {
+        val offsets = floatArrayOf(0f, 1008f)
+        val heights = floatArrayOf(1000f, 1000f)
+        // Inside the gap after page 1: clamp to the end of page 1.
+        assertEquals(0 to 1f, PdfViewerHelpers.scrollAnchor(offsets, heights, 1004f))
+        assertEquals(0 to 0f, PdfViewerHelpers.scrollAnchor(offsets, heights, 0f))
+        assertEquals(0 to 0f, PdfViewerHelpers.scrollAnchor(FloatArray(0), FloatArray(0), 50f))
+        assertEquals(0f, PdfViewerHelpers.scrollForAnchor(FloatArray(0), FloatArray(0), 2, 0.5f), 0f)
+        // Out-of-range page index is clamped to the last page.
+        assertEquals(1508f, PdfViewerHelpers.scrollForAnchor(offsets, heights, 9, 0.5f), 0.0001f)
+    }
+
+    @Test
+    fun viewportMatches_detectsStaleReflow() {
+        // Folded 1080px WebView still reporting the unfolded 2076px viewport: not settled yet.
+        assertEquals(false, PdfViewerHelpers.viewportMatches(2076, 1080, 6))
+        assertEquals(true, PdfViewerHelpers.viewportMatches(1078, 1080, 6))
+        // Unknown sizes never block the update.
+        assertEquals(true, PdfViewerHelpers.viewportMatches(0, 1080, 6))
+        assertEquals(true, PdfViewerHelpers.viewportMatches(1080, 0, 6))
+    }
+
+    @Test
+    fun resolveBaseColor_prefersConfiguredColor() {
+        val configured = 0xFF002444.toInt()
+        assertEquals(configured, PdfToBackCompositor.resolveBaseColor(configured, null))
+        // No configuration and no colour background: WebView's own white default.
+        assertEquals(android.graphics.Color.WHITE, PdfToBackCompositor.resolveBaseColor(null, null))
+    }
+
+    @Test
     fun insetOverlap_edgeToEdgeContainerGetsFullInset() {
         assertEquals(96, PdfViewerHelpers.insetOverlap(96, 0))
     }
