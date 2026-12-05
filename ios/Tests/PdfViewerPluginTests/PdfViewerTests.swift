@@ -68,4 +68,14 @@ class PdfViewerTests: XCTestCase {
         XCTAssertTrue(PdfSizeTrackingView.isMeaningfulChange(from: cover, to: inner))
         XCTAssertTrue(PdfSizeTrackingView.isMeaningfulChange(from: inner, to: cover))
     }
+
+    func testAppliedScaleClampsAndRelativeZoomReportsTheClampedValue() {
+        // baseScale 0.5, requested 0.1 -> absolute 0.05 is clamped to 0.1, i.e. 0.2 relative to the fit scale.
+        let applied = PdfViewer.appliedScale(relativeZoom: 0.1, baseScale: 0.5)
+        XCTAssertEqual(applied, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(PdfViewer.relativeZoom(scaleFactor: applied, baseScale: 0.5), 0.2, accuracy: 0.0001)
+        // Unclamped zoom round-trips.
+        let doubled = PdfViewer.appliedScale(relativeZoom: 2, baseScale: 0.5)
+        XCTAssertEqual(PdfViewer.relativeZoom(scaleFactor: doubled, baseScale: 0.5), 2, accuracy: 0.0001)
+    }
 }

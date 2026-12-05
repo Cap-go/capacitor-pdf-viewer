@@ -140,8 +140,9 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         }
         if pdfView.canGoToNextPage {
             pdfView.goToNextPage(nil)
+            // Only a real navigation replaces the reading position a pending resize will restore.
+            retargetPendingResize(to: pdfView.currentPage)
         }
-        retargetPendingResize(to: pdfView.currentPage)
         call.resolve()
     }
 
@@ -152,8 +153,8 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         }
         if pdfView.canGoToPreviousPage {
             pdfView.goToPreviousPage(nil)
+            retargetPendingResize(to: pdfView.currentPage)
         }
-        retargetPendingResize(to: pdfView.currentPage)
         call.resolve()
     }
 
@@ -164,15 +165,16 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         }
         let previousScale = pdfView.scaleFactor
         pdfView.autoScales = false
-        let applied = max(0.1, baseScale * scale)
-        pdfView.scaleFactor = applied
+        pdfView.scaleFactor = PdfViewer.appliedScale(relativeZoom: scale, baseScale: baseScale)
+        // The zoom actually applied (clamped by us and by PDFKit), relative to the fit scale.
+        let appliedRelative = PdfViewer.relativeZoom(scaleFactor: pdfView.scaleFactor, baseScale: baseScale)
         if isResizing {
             // A resize restore is pending: refit to this zoom level, not the one captured before the resize.
-            resizeRelativeScale = scale
-            // Scale notifications are muted until the restore, so report the user's zoom directly.
-            scheduleZoomEmit(relativeScale: scale)
+            resizeRelativeScale = appliedRelative
+            // Scale notifications are muted until the restore, so report the applied zoom directly.
+            scheduleZoomEmit(relativeScale: appliedRelative)
         } else if pdfView.scaleFactor == previousScale {
-            emitZoom(relativeScale: pdfView.scaleFactor / max(baseScale, 0.01))
+            emitZoom(relativeScale: appliedRelative)
         }
         call.resolve()
     }
