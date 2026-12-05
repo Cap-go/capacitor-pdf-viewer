@@ -56,6 +56,10 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
     /// True between a viewer resize and the deferred refit, so PDFKit's own re-scaling is not reported as a
     /// user zoom (the relative zoom level is unchanged by a rotation or fold).
     private var isResizing = false
+    /// Only the latest queued restore runs; earlier ones from the same burst of layout passes are dropped.
+    private var resizeRestoreGeneration = 0
+    /// Also watches the WebView itself, which can resize inside an unchanged parent.
+    private var webViewOwnSizeObserver: PdfSizeTrackingView?
 
     init(plugin: CAPPlugin, webView: WKWebView?, hostController: UIViewController?) {
         self.plugin = plugin
@@ -125,6 +129,7 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
             return
         }
         pdfView.go(to: page)
+        retargetPendingResize(to: page)
         call.resolve()
     }
 
@@ -136,6 +141,7 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         if pdfView.canGoToNextPage {
             pdfView.goToNextPage(nil)
         }
+        retargetPendingResize(to: pdfView.currentPage)
         call.resolve()
     }
 
@@ -147,6 +153,7 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         if pdfView.canGoToPreviousPage {
             pdfView.goToPreviousPage(nil)
         }
+        retargetPendingResize(to: pdfView.currentPage)
         call.resolve()
     }
 
@@ -159,7 +166,12 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         pdfView.autoScales = false
         let applied = max(0.1, baseScale * scale)
         pdfView.scaleFactor = applied
-        if pdfView.scaleFactor == previousScale {
+        if isResizing {
+            // A resize restore is pending: refit to this zoom level, not the one captured before the resize.
+            resizeRelativeScale = scale
+            // Scale notifications are muted until the restore, so report the user's zoom directly.
+            scheduleZoomEmit(relativeScale: scale)
+        } else if pdfView.scaleFactor == previousScale {
             emitZoom(relativeScale: pdfView.scaleFactor / max(baseScale, 0.01))
         }
         call.resolve()
@@ -246,6 +258,7 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         resizeAnchor = nil
         resizeRelativeScale = nil
         isResizing = false
+        resizeRestoreGeneration += 1
         pdfView?.delegate = nil
         pdfView?.document = nil
         pdfView?.removeFromSuperview()
@@ -451,17 +464,23 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         host.willResize = { [weak self, weak view] _, _ in
             guard let self, let view, view === self.pdfView else { return }
             // Keep the first anchor if several layout passes happen before the deferred restore runs.
+            // New scale notifications are PDFKit refitting, not the user: suppress them until the restore.
+            // A zoomChange already queued by setZoom is left alone and still delivered.
             self.isResizing = true
-            self.cancelPendingZoomEmit()
             if self.resizeAnchor == nil {
                 self.resizeAnchor = Self.topLeftAnchor(of: view)
                 self.resizeRelativeScale = view.autoScales ? nil : view.scaleFactor / max(self.baseScale, 0.01)
             }
         }
         host.didResize = { [weak self, weak view] _, _ in
+            guard let self else { return }
+            self.resizeRestoreGeneration += 1
+            let generation = self.resizeRestoreGeneration
             // PDFView lays out its own scroll view after this pass, so restore on the next run loop turn.
-            DispatchQueue.main.async {
-                guard let self, let view, view === self.pdfView else { return }
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self, let view, generation == self.resizeRestoreGeneration, view === self.pdfView else {
+                    return
+                }
                 self.restoreAfterResize(view)
             }
         }
@@ -475,7 +494,6 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         resizeRelativeScale = nil
         defer {
             isResizing = false
-            cancelPendingZoomEmit()
         }
         view.layoutIfNeeded()
         let fit = view.scaleFactorForSizeToFit
@@ -494,6 +512,13 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
             // A fresh destination (no zoom) so `go(to:)` keeps the scale chosen above.
             view.go(to: PDFDestination(page: anchor.page, at: anchor.point))
         }
+    }
+
+    /// A page command accepted while a resize restore is pending wins over the position captured before it.
+    private func retargetPendingResize(to page: PDFPage?) {
+        guard isResizing, let page, let view = pdfView else { return }
+        let bounds = page.bounds(for: view.displayBox)
+        resizeAnchor = (page, CGPoint(x: bounds.minX, y: bounds.maxY))
     }
 
     /// The page under the viewer's top-left corner and that corner in page space.
@@ -516,6 +541,19 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         }
         superview.insertSubview(observer, at: 0)
         webViewSizeObserver = observer
+
+        if let webView {
+            let ownObserver = PdfSizeTrackingView(frame: webView.bounds)
+            ownObserver.isUserInteractionEnabled = false
+            ownObserver.backgroundColor = .clear
+            ownObserver.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            ownObserver.accessibilityElementsHidden = true
+            ownObserver.didResize = { [weak self] _, _ in
+                self?.scheduleInlineRemeasure()
+            }
+            webView.insertSubview(ownObserver, at: 0)
+            webViewOwnSizeObserver = ownObserver
+        }
     }
 
     private func removeWebViewSizeObserver() {
@@ -523,6 +561,8 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         remeasureWork.removeAll()
         webViewSizeObserver?.removeFromSuperview()
         webViewSizeObserver = nil
+        webViewOwnSizeObserver?.removeFromSuperview()
+        webViewOwnSizeObserver = nil
         inlineElementId = nil
     }
 

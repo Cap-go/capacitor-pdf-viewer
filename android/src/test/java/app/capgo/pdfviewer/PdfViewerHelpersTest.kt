@@ -74,6 +74,14 @@ class PdfViewerHelpersTest {
     }
 
     @Test
+    fun resolveBaseColor_prefersConfiguredColor() {
+        val configured = 0xFF002444.toInt()
+        assertEquals(configured, PdfToBackCompositor.resolveBaseColor(configured, null))
+        // No configuration and no colour background: WebView's own white default.
+        assertEquals(android.graphics.Color.WHITE, PdfToBackCompositor.resolveBaseColor(null, null))
+    }
+
+    @Test
     fun insetOverlap_edgeToEdgeContainerGetsFullInset() {
         assertEquals(96, PdfViewerHelpers.insetOverlap(96, 0))
     }

@@ -184,9 +184,9 @@ html.custom-pdf-capture-ready {
 
   .inline-box {
     grid-area: inline;
-    height: auto;
-    min-height: 320px;
-    max-height: 560px;
+    /* Viewport-based, so the native inline viewer does not have to follow the event log growing. */
+    align-self: start;
+    height: clamp(320px, 60vh, 560px);
   }
 
   .actions {

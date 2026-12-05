@@ -19,6 +19,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.util.WebColor
 import io.legere.pdfiumandroid.PdfDocument
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicLong
@@ -585,9 +586,19 @@ class PdfViewerPlugin : Plugin() {
         val webView = bridge.webView
         val parent = webView.parent as? ViewGroup
         if (webViewVisualState == null) {
-            webViewVisualState = PdfToBackCompositor.capture(webView, parent)
+            webViewVisualState = PdfToBackCompositor.capture(webView, parent, configuredWebViewBaseColor())
         }
         PdfToBackCompositor.apply(webView, parent)
+    }
+
+    /** The WebView colour configured through Capacitor's `backgroundColor`, if any and valid. */
+    private fun configuredWebViewBaseColor(): Int? {
+        val raw = bridge.config?.backgroundColor ?: return null
+        return try {
+            WebColor.parseColor(raw)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
     }
 
     private fun measureElement(elementId: String, completion: (IntArray?) -> Unit) {
