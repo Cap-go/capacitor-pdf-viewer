@@ -38,6 +38,11 @@ class PdfViewerPlugin : Plugin() {
     private var webViewVisualState: PdfToBackCompositor.SavedState? = null
     private var touchRouter: PdfUnderWebViewTouchRouter? = null
     private var underWebViewLayoutListener: View.OnLayoutChangeListener? = null
+    private var inlineLayoutListener: View.OnLayoutChangeListener? = null
+    private val inlineRemeasure = Runnable { remeasureInline() }
+    private var inlineRemeasureAttempts = 0
+    private var lastInlineRect: IntArray? = null
+    private var inlineElementId: String? = null
     private var backCallback: OnBackPressedCallback? = null
 
     override fun load() {
@@ -313,6 +318,8 @@ class PdfViewerPlugin : Plugin() {
                     return@measureElement
                 }
                 attachHost(container, rect, behindWebView = false)
+                installInlineLayoutListener(container)
+                inlineElementId = elementId
                 pdfView.bind(opened, scrollMode != "single", page)
                 finishOpen(call)
             }
@@ -503,6 +510,72 @@ class PdfViewerPlugin : Plugin() {
         underWebViewLayoutListener = listener
     }
 
+    /**
+     * An inline viewer is a native view placed over a DOM element. When the WebView changes size (rotation,
+     * fold / unfold, multi-window resize) the page reflows, so measure the element again and follow it.
+     */
+    private fun installInlineLayoutListener(container: FrameLayout) {
+        removeInlineLayoutListener()
+        val webView = bridge.webView
+        val listener = View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (host !== container || inlineElementId == null) {
+                return@OnLayoutChangeListener
+            }
+            val resized = (right - left) != (oldRight - oldLeft) || (bottom - top) != (oldBottom - oldTop)
+            val moved = left != oldLeft || top != oldTop
+            if (resized || moved) {
+                // The page reflows asynchronously after the WebView resizes: poll until it has settled.
+                inlineRemeasureAttempts = 0
+                lastInlineRect = null
+                webView.removeCallbacks(inlineRemeasure)
+                webView.postDelayed(inlineRemeasure, INLINE_REMEASURE_INTERVAL_MS)
+            }
+        }
+        webView.addOnLayoutChangeListener(listener)
+        inlineLayoutListener = listener
+    }
+
+    private fun removeInlineLayoutListener() {
+        val webView = bridge.webView
+        inlineLayoutListener?.let { webView.removeOnLayoutChangeListener(it) }
+        inlineLayoutListener = null
+        webView.removeCallbacks(inlineRemeasure)
+        inlineElementId = null
+        lastInlineRect = null
+    }
+
+    /**
+     * Measure the inline element and move the viewer onto it. Keeps polling while the page still reports the
+     * old viewport width, and until two readings agree, so a slow reflow after a fold is not missed.
+     */
+    private fun remeasureInline() {
+        val container = host ?: return
+        val elementId = inlineElementId ?: return
+        val webView = bridge.webView
+        measureElement(elementId) { rect ->
+            if (rect == null || host !== container || inlineElementId == null) return@measureElement
+            val viewportSettled = PdfViewerHelpers.viewportMatches(rect[4], webView.width, dp(2))
+            if (viewportSettled) {
+                // The WebView's parent is not always a FrameLayout (e.g. CoordinatorLayout), so use margins.
+                val lp = container.layoutParams as? ViewGroup.MarginLayoutParams ?: return@measureElement
+                if (lp.leftMargin != rect[0] || lp.topMargin != rect[1] || lp.width != rect[2] || lp.height != rect[3]) {
+                    lp.leftMargin = rect[0]
+                    lp.topMargin = rect[1]
+                    lp.width = rect[2]
+                    lp.height = rect[3]
+                    container.layoutParams = lp
+                }
+            }
+            val stable = viewportSettled && lastInlineRect?.contentEquals(rect) == true
+            lastInlineRect = rect
+            inlineRemeasureAttempts += 1
+            if (!stable && inlineRemeasureAttempts < INLINE_REMEASURE_MAX_ATTEMPTS) {
+                webView.removeCallbacks(inlineRemeasure)
+                webView.postDelayed(inlineRemeasure, INLINE_REMEASURE_INTERVAL_MS)
+            }
+        }
+    }
+
     private fun removeUnderWebViewLayoutListener() {
         underWebViewLayoutListener?.let { bridge.webView.removeOnLayoutChangeListener(it) }
         underWebViewLayoutListener = null
@@ -525,7 +598,7 @@ class PdfViewerPlugin : Plugin() {
               var el = document.getElementById('$escaped');
               if (!el) return null;
               var r = el.getBoundingClientRect();
-              return JSON.stringify({x:r.left,y:r.top,width:r.width,height:r.height});
+              return JSON.stringify({x:r.left,y:r.top,width:r.width,height:r.height,vw:window.innerWidth});
             })();
         """.trimIndent()
         webView.evaluateJavascript(js) { raw ->
@@ -543,7 +616,8 @@ class PdfViewerPlugin : Plugin() {
                 val top = (json.getDouble("y") * density).toInt() + webView.top
                 val width = (json.getDouble("width") * density).toInt()
                 val height = (json.getDouble("height") * density).toInt()
-                completion(intArrayOf(left, top, width, height))
+                val viewportWidth = (json.optDouble("vw", 0.0) * density).toInt()
+                completion(intArrayOf(left, top, width, height, viewportWidth))
             } catch (_: Exception) {
                 completion(null)
             }
@@ -554,6 +628,7 @@ class PdfViewerPlugin : Plugin() {
         removeBackHandler()
         host?.animate()?.cancel()
         removeUnderWebViewLayoutListener()
+        removeInlineLayoutListener()
         touchRouter?.release()
         touchRouter = null
         viewer?.release()
@@ -633,6 +708,8 @@ class PdfViewerPlugin : Plugin() {
         const val CLOSE_TARGET_DP = 48
         const val CLOSE_MARGIN_DP = 8
         const val FADE_IN_MS = 220L
+        const val INLINE_REMEASURE_INTERVAL_MS = 100L
+        const val INLINE_REMEASURE_MAX_ATTEMPTS = 30
         const val CLOSE_SCRIM_COLOR = 0x8C000000.toInt() // black @ 55%
         const val CLOSE_RIPPLE_COLOR = 0x40FFFFFF // white @ 25%
     }

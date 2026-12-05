@@ -15,6 +15,10 @@ internal object PdfToBackCompositor {
             webViewParent.background = ColorDrawable(Color.TRANSPARENT)
             webViewParent.requestTransparentRegion(webView)
         }
+        // WebView.setBackgroundColor also sets the page's base (canvas) colour. Replacing only the background
+        // drawable leaves Chromium painting an opaque canvas (white, or dark with `color-scheme: dark`) over
+        // the native PDF.
+        webView.setBackgroundColor(Color.TRANSPARENT)
         webView.background = ColorDrawable(Color.TRANSPARENT)
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
     }
@@ -33,8 +37,12 @@ internal object PdfToBackCompositor {
         )
     }
 
+    /** WebView has no getter for its base colour: reuse the saved background colour, else WebView's white default. */
+    fun restoredBaseColor(savedBackground: Drawable?): Int = (savedBackground as? ColorDrawable)?.color ?: Color.WHITE
+
     fun restore(webView: WebView, webViewParent: android.view.ViewGroup?, saved: SavedState?) {
         if (saved == null) return
+        webView.setBackgroundColor(restoredBaseColor(saved.webViewBackground))
         webView.background = saved.webViewBackground
         webView.setLayerType(saved.layerType, null)
         webViewParent?.background = saved.parentBackground

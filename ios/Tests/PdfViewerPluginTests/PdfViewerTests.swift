@@ -53,4 +53,19 @@ class PdfViewerTests: XCTestCase {
         let implementation = PdfViewer()
         XCTAssertEqual(implementation.getPluginVersion(), "native")
     }
+
+    func testSizeTrackingIgnoresFirstLayoutAndJitter() {
+        XCTAssertFalse(PdfSizeTrackingView.isMeaningfulChange(from: .zero, to: CGSize(width: 466, height: 678)))
+        XCTAssertFalse(PdfSizeTrackingView.isMeaningfulChange(
+            from: CGSize(width: 466, height: 678),
+            to: CGSize(width: 466.2, height: 678)
+        ))
+    }
+
+    func testSizeTrackingReportsFoldAndUnfold() {
+        let cover = CGSize(width: 466, height: 678)
+        let inner = CGSize(width: 951, height: 669)
+        XCTAssertTrue(PdfSizeTrackingView.isMeaningfulChange(from: cover, to: inner))
+        XCTAssertTrue(PdfSizeTrackingView.isMeaningfulChange(from: inner, to: cover))
+    }
 }

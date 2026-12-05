@@ -47,6 +47,15 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
   private var webViewWasOpaque = true
   private var isHiddenLayer = false
   private var touchRouter: PdfWebViewTouchRouter?
+    /// Watches the WebView's host so an inline viewer follows its element after a rotation or fold.
+    private var webViewSizeObserver: PdfSizeTrackingView?
+    private var inlineElementId: String?
+    private var remeasureWork: [DispatchWorkItem] = []
+    private var resizeAnchor: (page: PDFPage, point: CGPoint)?
+    private var resizeRelativeScale: CGFloat?
+    /// True between a viewer resize and the deferred refit, so PDFKit's own re-scaling is not reported as a
+    /// user zoom (the relative zoom level is unchanged by a rotation or fold).
+    private var isResizing = false
 
     init(plugin: CAPPlugin, webView: WKWebView?, hostController: UIViewController?) {
         self.plugin = plugin
@@ -71,6 +80,8 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
             view.go(to: target)
         }
 
+        let host = makeResizeHost(for: view)
+
         pdfView = view
         isInline = request.mode == "inline"
         isUnderWebView = request.mode == "underWebView"
@@ -91,14 +102,14 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
                     call.reject(message)
                     return
                 }
-                self.attachInline(view: view, rect: rect)
+                self.attachInline(host: host, rect: rect, elementId: elementId)
                 self.finishOpen(call: call, document: request.document, pdfView: view)
             }
         } else if isUnderWebView {
-            attachUnderWebView(view: view)
+            attachUnderWebView(host: host)
             finishOpen(call: call, document: request.document, pdfView: view)
         } else {
-            attachFullscreen(view: view, showNativeUi: request.nativeUi)
+            attachFullscreen(host: host, showNativeUi: request.nativeUi)
             finishOpen(call: call, document: request.document, pdfView: view)
         }
     }
@@ -231,6 +242,10 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
             self.scaleObserver = nil
         }
         cancelPendingZoomEmit()
+        removeWebViewSizeObserver()
+        resizeAnchor = nil
+        resizeRelativeScale = nil
+        isResizing = false
         pdfView?.delegate = nil
         pdfView?.document = nil
         pdfView?.removeFromSuperview()
@@ -280,17 +295,19 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
                 "page": current
             ]
             self.plugin?.notifyListeners("load", data: payload)
+            // Drop a scale change queued by PDFKit's initial fit: it was measured before baseScale existed.
+            self.cancelPendingZoomEmit()
             self.emitZoom(relativeScale: pdfView.scaleFactor / max(self.baseScale, 0.01))
             call.resolve(payload)
         }
     }
 
-    private func attachFullscreen(view: PDFView, showNativeUi: Bool) {
+    private func attachFullscreen(host: PdfSizeTrackingView, showNativeUi: Bool) {
         guard let hostController else { return }
         let controller = PdfFullscreenViewController()
         controller.view.backgroundColor = .systemBackground
-        view.translatesAutoresizingMaskIntoConstraints = false
-        controller.view.addSubview(view)
+        host.translatesAutoresizingMaskIntoConstraints = false
+        controller.view.addSubview(host)
 
         var topAnchor = controller.view.safeAreaLayoutGuide.topAnchor
         if showNativeUi {
@@ -315,11 +332,15 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
             topAnchor = closeButton.bottomAnchor
         }
 
+        // Keep the pages inside the horizontal safe area: on a landscape iPhone the notch, and on a foldable
+        // the side status column (e.g. the iPhone Duo cover screen), would otherwise cover the page edge.
+        // The bottom stays edge to edge so the document scrolls under the home indicator.
+        let safeArea = controller.view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            view.topAnchor.constraint(equalTo: topAnchor, constant: showNativeUi ? 2 : 0),
-            view.leadingAnchor.constraint(equalTo: controller.view.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor),
-            view.bottomAnchor.constraint(equalTo: controller.view.bottomAnchor),
+            host.topAnchor.constraint(equalTo: topAnchor, constant: showNativeUi ? 2 : 0),
+            host.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor),
+            host.bottomAnchor.constraint(equalTo: controller.view.bottomAnchor),
         ])
 
         controller.modalPresentationStyle = .fullScreen
@@ -328,25 +349,17 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         containerView = controller.view
     }
 
-    private func attachInline(view: PDFView, rect: CGRect) {
+    private func attachInline(host container: PdfSizeTrackingView, rect: CGRect, elementId: String) {
         guard let webView else { return }
-        let container = UIView(frame: rect)
-        container.clipsToBounds = true
-        view.frame = container.bounds
-        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        container.addSubview(view)
+        container.frame = rect
         webView.superview?.addSubview(container)
         containerView = container
+        installWebViewSizeObserver()
+        inlineElementId = elementId
     }
 
-    private func attachUnderWebView(view: PDFView) {
+    private func attachUnderWebView(host container: PdfSizeTrackingView) {
         guard let webView else { return }
-        let container = UIView(frame: .zero)
-        container.clipsToBounds = true
-        container.backgroundColor = .clear
-        view.frame = container.bounds
-        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        container.addSubview(view)
         if let superview = webView.superview {
             superview.insertSubview(container, belowSubview: webView)
         } else {
@@ -422,6 +435,119 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         webViewScrollBackgroundColor = nil
         webViewSuperviewBackgroundColor = nil
         webViewWasOpaque = true
+    }
+
+    /// Wraps the PDFView in a container that keeps the visible page (and any `setZoom` level) when the viewer
+    /// is resized by a rotation, a fold / unfold, or a window resize. PDFKit refits the page width on its
+    /// own while `autoScales` is on, but it neither keeps the reading position reliably nor refits after
+    /// `setZoom` turned `autoScales` off.
+    private func makeResizeHost(for view: PDFView) -> PdfSizeTrackingView {
+        let host = PdfSizeTrackingView(frame: .zero)
+        host.clipsToBounds = true
+        host.backgroundColor = .clear
+        view.frame = host.bounds
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        host.addSubview(view)
+        host.willResize = { [weak self, weak view] _, _ in
+            guard let self, let view, view === self.pdfView else { return }
+            // Keep the first anchor if several layout passes happen before the deferred restore runs.
+            self.isResizing = true
+            self.cancelPendingZoomEmit()
+            if self.resizeAnchor == nil {
+                self.resizeAnchor = Self.topLeftAnchor(of: view)
+                self.resizeRelativeScale = view.autoScales ? nil : view.scaleFactor / max(self.baseScale, 0.01)
+            }
+        }
+        host.didResize = { [weak self, weak view] _, _ in
+            // PDFView lays out its own scroll view after this pass, so restore on the next run loop turn.
+            DispatchQueue.main.async {
+                guard let self, let view, view === self.pdfView else { return }
+                self.restoreAfterResize(view)
+            }
+        }
+        return host
+    }
+
+    private func restoreAfterResize(_ view: PDFView) {
+        let anchor = resizeAnchor
+        let relativeScale = resizeRelativeScale
+        resizeAnchor = nil
+        resizeRelativeScale = nil
+        defer {
+            isResizing = false
+            cancelPendingZoomEmit()
+        }
+        view.layoutIfNeeded()
+        let fit = view.scaleFactorForSizeToFit
+        if fit > 0 {
+            baseScale = fit
+        }
+        if let relativeScale {
+            view.scaleFactor = max(0.1, baseScale * relativeScale)
+        } else if fit > 0 {
+            // PDFKit does not always refit after several quick resizes (an inline element following a fold
+            // reflow), so apply the new fit explicitly and keep auto scaling on.
+            view.scaleFactor = fit
+            view.autoScales = true
+        }
+        if let anchor {
+            // A fresh destination (no zoom) so `go(to:)` keeps the scale chosen above.
+            view.go(to: PDFDestination(page: anchor.page, at: anchor.point))
+        }
+    }
+
+    /// The page under the viewer's top-left corner and that corner in page space.
+    private static func topLeftAnchor(of view: PDFView) -> (page: PDFPage, point: CGPoint)? {
+        let corner = CGPoint(x: view.bounds.minX, y: view.bounds.minY)
+        guard let page = view.page(for: corner, nearest: true) else { return nil }
+        return (page, view.convert(corner, to: page))
+    }
+
+    private func installWebViewSizeObserver() {
+        removeWebViewSizeObserver()
+        guard let superview = webView?.superview else { return }
+        let observer = PdfSizeTrackingView(frame: superview.bounds)
+        observer.isUserInteractionEnabled = false
+        observer.backgroundColor = .clear
+        observer.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        observer.accessibilityElementsHidden = true
+        observer.didResize = { [weak self] _, _ in
+            self?.scheduleInlineRemeasure()
+        }
+        superview.insertSubview(observer, at: 0)
+        webViewSizeObserver = observer
+    }
+
+    private func removeWebViewSizeObserver() {
+        remeasureWork.forEach { $0.cancel() }
+        remeasureWork.removeAll()
+        webViewSizeObserver?.removeFromSuperview()
+        webViewSizeObserver = nil
+        inlineElementId = nil
+    }
+
+    /// The page reflows asynchronously after the WebView resizes, so measure the element once the new CSS
+    /// layout is likely done and once more as a safety net for slower reflows.
+    private func scheduleInlineRemeasure() {
+        remeasureWork.forEach { $0.cancel() }
+        remeasureWork.removeAll()
+        for delay in [0.12, 0.45] {
+            let work = DispatchWorkItem { [weak self] in
+                self?.remeasureInline()
+            }
+            remeasureWork.append(work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+    }
+
+    private func remeasureInline() {
+        guard isInline, let elementId = inlineElementId, let container = containerView else { return }
+        measureElement(elementId) { [weak self, weak container] rect in
+            guard let self, let container, container === self.containerView, let rect else { return }
+            if container.frame != rect {
+                container.frame = rect
+            }
+        }
     }
 
     private func measureElement(_ elementId: String, completion: @escaping (CGRect?) -> Void) {
@@ -502,7 +628,7 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
             object: pdfView,
             queue: .main
         ) { [weak self] _ in
-            guard let self, !pdfView.autoScales else { return }
+            guard let self, !pdfView.autoScales, !self.isResizing else { return }
             let relative = pdfView.scaleFactor / max(self.baseScale, 0.01)
             self.scheduleZoomEmit(relativeScale: relative)
         }
