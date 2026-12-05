@@ -15,11 +15,17 @@ import { inferSourceType, sourceToBlobUrl } from './source-utils';
 
 export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
   private host: HTMLElement | null = null;
+  /** The fullscreen overlay we created; null for inline mode, whose host is the app's own element. */
+  private overlay: HTMLElement | null = null;
   private frame: HTMLIFrameElement | null = null;
   private revokeUrl: (() => void) | null = null;
   private page = 1;
   private pageCount = 1;
   private openToken = 0;
+  private restoreFocusTo: HTMLElement | null = null;
+  private removeKeyListener: (() => void) | null = null;
+  private releaseBackground: (() => void) | null = null;
+  private pendingExit: Promise<void> | null = null;
 
   private rejectUnderWebView(options: OpenPdfOptions): void {
     if (options.toBack === true || options.mode === 'underWebView') {
@@ -53,9 +59,12 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
 
     const token = ++this.openToken;
     await this.closeInternal(false);
+    // Let an animated close finish first, so it can't restore focus behind (or emit close after) this viewer.
+    if (this.pendingExit) {
+      await this.pendingExit;
+    }
 
     const sourceType = options.sourceType ?? inferSourceType(options.source);
-    const showNativeUi = options.nativeUi ?? mode === 'fullscreen';
 
     try {
       const { blobUrl, revoke } = await sourceToBlobUrl(options.source, sourceType, options.headers);
@@ -93,41 +102,38 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
         host.appendChild(frame);
       } else {
         host = document.createElement('div');
-        Object.assign(host.style, {
-          position: 'fixed',
-          inset: '0',
-          zIndex: '2147483646',
-          background: showNativeUi ? 'rgba(0,0,0,0.92)' : 'transparent',
-          display: 'flex',
-          flexDirection: 'column',
-        });
-        if (showNativeUi) {
-          const toolbar = document.createElement('div');
-          Object.assign(toolbar.style, {
-            display: 'flex',
-            justifyContent: 'flex-end',
-            padding: '8px',
-            gap: '8px',
-          });
-          const closeBtn = document.createElement('button');
-          closeBtn.textContent = 'Close';
-          closeBtn.type = 'button';
-          closeBtn.onclick = () => {
-            void this.close();
-          };
-          toolbar.appendChild(closeBtn);
-          const wrap = document.createElement('div');
-          Object.assign(wrap.style, { flex: '1', minHeight: '0' });
-          wrap.appendChild(frame);
-          host.appendChild(toolbar);
-          host.appendChild(wrap);
-        } else {
-          host.appendChild(frame);
-        }
+        host.className = OVERLAY_CLASS;
+        host.setAttribute('role', 'dialog');
+        host.setAttribute('aria-modal', 'true');
+        host.setAttribute('aria-label', 'PDF Viewer');
+        // Overlay mode on web always shows the browser chrome (nativeUi: false is rejected above).
+        ensureOverlayStyles();
+        const toolbar = document.createElement('div');
+        toolbar.className = `${OVERLAY_CLASS}__toolbar`;
+        const closeBtn = document.createElement('button');
+        closeBtn.className = `${OVERLAY_CLASS}__close`;
+        closeBtn.textContent = 'Close';
+        closeBtn.type = 'button';
+        closeBtn.setAttribute('aria-label', 'Close PDF viewer');
+        closeBtn.onclick = () => {
+          void this.close();
+        };
+        toolbar.appendChild(closeBtn);
+        const wrap = document.createElement('div');
+        wrap.className = `${OVERLAY_CLASS}__content`;
+        wrap.appendChild(frame);
+        host.appendChild(toolbar);
+        host.appendChild(wrap);
+        this.restoreFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         document.body.appendChild(host);
+        animateOverlay(host, 'enter');
+        this.trapOverlayKeys(host);
+        this.releaseBackground = makeBackgroundInert(host);
+        closeBtn.focus({ preventScroll: true });
       }
 
       this.host = host;
+      this.overlay = mode === 'inline' ? null : host;
       this.frame = frame;
       this.pageCount = 1;
       const result = { pageCount: this.pageCount, page: this.page };
@@ -150,7 +156,18 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
 
   async close(): Promise<void> {
     this.openToken += 1;
-    await this.closeInternal(true);
+    // Chain onto any exit still animating so every close() resolves only once the overlay is gone.
+    const previous = this.pendingExit;
+    const exit = this.closeInternal(true, true);
+    const settled = Promise.all([previous, exit]).then(() => undefined);
+    this.pendingExit = settled;
+    try {
+      await settled;
+    } finally {
+      if (this.pendingExit === settled) {
+        this.pendingExit = null;
+      }
+    }
   }
 
   async goToPage(options: GoToPageOptions): Promise<void> {
@@ -208,16 +225,35 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     if (!this.frame) {
       throw new Error('No PDF is open');
     }
-    const target = this.host?.parentElement === document.body ? this.host : this.frame;
+    const overlay = this.overlay;
+    const target = overlay ?? this.frame;
+    const hadFocus = !!overlay && overlay.contains(document.activeElement);
     target.style.visibility = 'hidden';
+    // A hidden overlay must not keep the app behind it inert, nor leave focus on an invisible control.
+    this.releaseBackground?.();
+    this.releaseBackground = null;
+    if (hadFocus && this.restoreFocusTo?.isConnected) {
+      this.restoreFocusTo.focus({ preventScroll: true });
+    }
   }
 
   async show(): Promise<void> {
     if (!this.frame) {
       throw new Error('No PDF is open');
     }
-    const target = this.host?.parentElement === document.body ? this.host : this.frame;
+    const overlay = this.overlay;
+    const target = overlay ?? this.frame;
     target.style.visibility = 'visible';
+    if (overlay && !this.releaseBackground) {
+      // Re-enter the modal: remember where focus is now (the app may have moved it while hidden),
+      // make the page inert again and move focus back into the dialog.
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && !overlay.contains(active) && active !== document.body) {
+        this.restoreFocusTo = active;
+      }
+      this.releaseBackground = makeBackgroundInert(overlay);
+      overlay.querySelector<HTMLElement>(`.${OVERLAY_CLASS}__close`)?.focus({ preventScroll: true });
+    }
   }
 
   async updateLayout(options: PdfLayoutOptions): Promise<void> {
@@ -232,25 +268,214 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     return { version: 'web' };
   }
 
-  private async closeInternal(emit: boolean): Promise<void> {
-    if (this.frame) {
-      this.frame.remove();
-      this.frame = null;
-    }
-    if (this.host) {
-      if (this.host.parentElement === document.body) {
-        this.host.remove();
-      } else {
-        this.host.replaceChildren();
+  private trapOverlayKeys(host: HTMLElement): void {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (this.host !== host || host.style.visibility === 'hidden') {
+        return;
       }
-      this.host = null;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        void this.close();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    this.removeKeyListener = () => document.removeEventListener('keydown', onKeyDown, true);
+  }
+
+  private async closeInternal(emit: boolean, animate = false): Promise<void> {
+    this.removeKeyListener?.();
+    this.removeKeyListener = null;
+    this.releaseBackground?.();
+    this.releaseBackground = null;
+    const overlay = this.overlay;
+    const frame = this.frame;
+    const host = this.host;
+    const restoreFocusTo = this.restoreFocusTo;
+    this.frame = null;
+    this.host = null;
+    this.overlay = null;
+    this.restoreFocusTo = null;
+    const revoke = this.revokeUrl;
+    this.revokeUrl = null;
+
+    if (overlay) {
+      if (animate) {
+        overlay.style.pointerEvents = 'none';
+        await animateOverlay(overlay, 'exit');
+      }
+      // Only hand focus back when the outgoing overlay still owns it. If the app moved focus elsewhere
+      // (e.g. after hide()), leave it where the app put it.
+      const active = document.activeElement;
+      const overlayOwnsFocus = !active || active === document.body || overlay.contains(active);
+      overlay.remove();
+      if (overlayOwnsFocus && restoreFocusTo?.isConnected) {
+        restoreFocusTo.focus({ preventScroll: true });
+      }
+    } else {
+      frame?.remove();
+      host?.replaceChildren();
     }
-    if (this.revokeUrl) {
-      this.revokeUrl();
-      this.revokeUrl = null;
-    }
+    revoke?.();
     if (emit) {
       this.notifyListeners('close', {});
     }
   }
+}
+
+/**
+ * Make every other top-level body child inert while the modal overlay is open, so Tab / Shift+Tab and
+ * assistive tech stay inside the dialog (close button + PDF frame). Returns a function that restores
+ * only the elements this call changed.
+ */
+function makeBackgroundInert(overlay: HTMLElement): () => void {
+  const changed: Element[] = [];
+  Array.from(document.body.children).forEach((child) => {
+    if (child === overlay || child.hasAttribute('inert') || child.tagName === 'SCRIPT' || child.tagName === 'STYLE') {
+      return;
+    }
+    child.setAttribute('inert', '');
+    changed.push(child);
+  });
+  return () => changed.forEach((child) => child.removeAttribute('inert'));
+}
+
+const OVERLAY_CLASS = 'capgo-pdf-viewer-overlay';
+const OVERLAY_STYLE_ID = 'capgo-pdf-viewer-overlay-styles';
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+
+const OVERLAY_CSS = `
+.${OVERLAY_CLASS} {
+  position: fixed;
+  inset: 0;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 2147483646;
+  display: flex;
+  flex-direction: column;
+  background: rgba(0, 0, 0, 0.92);
+  color: #fff;
+}
+.${OVERLAY_CLASS}__toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px
+    max(8px, env(safe-area-inset-left));
+}
+.${OVERLAY_CLASS}__content {
+  flex: 1;
+  min-height: 0;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overscroll-behavior: contain;
+}
+.${OVERLAY_CLASS}__close {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: 600 15px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 120ms ${EASE_OUT},
+    background-color 120ms ${EASE_OUT};
+}
+@media (hover: hover) and (pointer: fine) {
+  .${OVERLAY_CLASS}__close:hover {
+    background: rgba(255, 255, 255, 0.22);
+  }
+}
+.${OVERLAY_CLASS}__close:active {
+  transform: scale(0.97);
+  background: rgba(255, 255, 255, 0.28);
+}
+.${OVERLAY_CLASS}__close:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .${OVERLAY_CLASS}__close {
+    transition: background-color 120ms linear;
+  }
+  .${OVERLAY_CLASS}__close:active {
+    transform: none;
+  }
+}
+`;
+
+function ensureOverlayStyles(): void {
+  if (document.getElementById(OVERLAY_STYLE_ID)) {
+    return;
+  }
+  const style = document.createElement('style');
+  style.id = OVERLAY_STYLE_ID;
+  style.textContent = OVERLAY_CSS;
+  document.head.appendChild(style);
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * Fade + lift the overlay in or out. Uses the Web Animations API so the exit can be awaited and an
+ * in-flight enter is retargeted (not restarted) when the viewer closes mid-animation. Reduced motion
+ * keeps a short opacity fade only. Resolves immediately where WAAPI is unavailable.
+ */
+function animateOverlay(overlay: HTMLElement, direction: 'enter' | 'exit'): Promise<void> {
+  if (typeof overlay.animate !== 'function') {
+    return Promise.resolve();
+  }
+  const reduced = prefersReducedMotion();
+  const content = Array.from(overlay.children) as HTMLElement[];
+  const enter = direction === 'enter';
+  const duration = reduced ? (enter ? 150 : 100) : enter ? 260 : 180;
+  const timing: KeyframeAnimationOptions = { duration, easing: EASE_OUT, fill: 'both' };
+
+  // Read the in-flight values before cancelling so a close during the enter retargets without a jump.
+  const fromOpacity = enter ? 0 : getComputedOpacity(overlay);
+  const fromTransforms = content.map((child) => {
+    const current = getComputedStyle(child).transform;
+    return enter ? 'translateY(12px) scale(0.98)' : current && current !== 'none' ? current : 'none';
+  });
+  overlay.getAnimations?.().forEach((animation) => animation.cancel());
+  content.forEach((child) => child.getAnimations?.().forEach((animation) => animation.cancel()));
+
+  const animations: Animation[] = [overlay.animate([{ opacity: fromOpacity }, { opacity: enter ? 1 : 0 }], timing)];
+  if (!reduced) {
+    content.forEach((child, index) => {
+      const to = enter ? 'none' : 'translateY(8px) scale(0.98)';
+      animations.push(child.animate([{ transform: fromTransforms[index] }, { transform: to }], timing));
+    });
+  }
+  // cancel() rejects `finished`; mark it handled so an interrupted animation never surfaces as an error.
+  animations.forEach((animation) => animation.finished.catch(() => undefined));
+  if (enter) {
+    animations.forEach((animation) => {
+      animation.onfinish = () => animation.cancel();
+    });
+    return Promise.resolve();
+  }
+  return Promise.all(animations.map((animation) => animation.finished)).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
+function getComputedOpacity(element: HTMLElement): number {
+  const value = Number.parseFloat(getComputedStyle(element).opacity);
+  return Number.isFinite(value) ? value : 1;
 }

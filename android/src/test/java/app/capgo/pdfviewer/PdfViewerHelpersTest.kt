@@ -36,6 +36,22 @@ class PdfViewerHelpersTest {
     }
 
     @Test
+    fun insetOverlap_edgeToEdgeContainerGetsFullInset() {
+        assertEquals(96, PdfViewerHelpers.insetOverlap(96, 0))
+    }
+
+    @Test
+    fun insetOverlap_containerBelowStatusBarGetsNone() {
+        assertEquals(0, PdfViewerHelpers.insetOverlap(96, 96))
+        assertEquals(0, PdfViewerHelpers.insetOverlap(96, 140))
+    }
+
+    @Test
+    fun insetOverlap_partialOverlap() {
+        assertEquals(40, PdfViewerHelpers.insetOverlap(96, 56))
+    }
+
+    @Test
     fun oneBasedPage() {
         assertEquals(1, PdfViewerHelpers.oneBasedPage(0, 3))
         assertEquals(3, PdfViewerHelpers.oneBasedPage(2, 3))

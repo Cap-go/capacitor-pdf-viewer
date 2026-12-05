@@ -1,10 +1,19 @@
 package app.capgo.pdfviewer
 
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -29,6 +38,7 @@ class PdfViewerPlugin : Plugin() {
     private var webViewVisualState: PdfToBackCompositor.SavedState? = null
     private var touchRouter: PdfUnderWebViewTouchRouter? = null
     private var underWebViewLayoutListener: View.OnLayoutChangeListener? = null
+    private var backCallback: OnBackPressedCallback? = null
 
     override fun load() {
         implementation = PdfViewer(context)
@@ -188,6 +198,8 @@ class PdfViewerPlugin : Plugin() {
         bridge.activity.runOnUiThread {
             container.visibility = View.INVISIBLE
             touchRouter?.setRoutingEnabled(false)
+            // A hidden viewer must not swallow Back: let the app's own back handling run.
+            backCallback?.isEnabled = false
             call.resolve()
         }
     }
@@ -202,6 +214,7 @@ class PdfViewerPlugin : Plugin() {
         bridge.activity.runOnUiThread {
             container.visibility = View.VISIBLE
             touchRouter?.setRoutingEnabled(true)
+            backCallback?.isEnabled = true
             touchRouter?.refreshOverlayRegions()
             call.resolve()
         }
@@ -283,18 +296,7 @@ class PdfViewerPlugin : Plugin() {
         )
 
         if (mode == "fullscreen" && nativeUi) {
-            val close = ImageButton(context)
-            close.setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            close.setBackgroundColor(Color.TRANSPARENT)
-            close.setOnClickListener { dismiss(emitClose = true) }
-            val lp = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-            lp.topMargin = (12 * resources.displayMetrics.density).toInt()
-            lp.marginEnd = (12 * resources.displayMetrics.density).toInt()
-            lp.gravity = android.view.Gravity.TOP or android.view.Gravity.END
-            container.addView(close, lp)
+            container.addView(createCloseButton(container), closeButtonLayoutParams())
         }
 
         viewer = pdfView
@@ -326,8 +328,105 @@ class PdfViewerPlugin : Plugin() {
         } else {
             attachHost(container, null, behindWebView = false)
             pdfView.bind(opened, scrollMode != "single", page)
+            if (mode == "fullscreen") {
+                fadeIn(container)
+                if (nativeUi) {
+                    installBackHandler()
+                }
+            }
             finishOpen(call)
         }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    /**
+     * Material close affordance: 48dp touch target, ripple, TalkBack label. The white icon sits on a
+     * translucent dark circular scrim so it stays legible over any page content (white pages included).
+     */
+    private fun createCloseButton(container: FrameLayout): ImageButton {
+        val close = ImageButton(context)
+        close.setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+        close.imageTintList = ColorStateList.valueOf(Color.WHITE)
+        close.scaleType = ImageView.ScaleType.CENTER
+        close.minimumWidth = dp(CLOSE_TARGET_DP)
+        close.minimumHeight = dp(CLOSE_TARGET_DP)
+        close.contentDescription = context.getString(R.string.capgo_pdf_viewer_close)
+        close.tooltipText = close.contentDescription
+        val scrim = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(CLOSE_SCRIM_COLOR)
+        }
+        close.background = RippleDrawable(ColorStateList.valueOf(CLOSE_RIPPLE_COLOR), scrim, null)
+        close.setOnClickListener { dismiss(emitClose = true) }
+
+        // The container is added to the WebView's parent, which may be drawn edge-to-edge: keep the button
+        // clear of the status bar and display cutout by the amount they actually overlap the container.
+        ViewCompat.setOnApplyWindowInsetsListener(close) { view, insets ->
+            applyCloseButtonInsets(view, container, insets)
+            insets
+        }
+        container.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            ViewCompat.getRootWindowInsets(close)?.let { applyCloseButtonInsets(close, container, it) }
+        }
+        return close
+    }
+
+    private fun closeButtonLayoutParams(): FrameLayout.LayoutParams {
+        val lp = FrameLayout.LayoutParams(dp(CLOSE_TARGET_DP), dp(CLOSE_TARGET_DP))
+        lp.gravity = Gravity.TOP or Gravity.END
+        lp.topMargin = dp(CLOSE_MARGIN_DP)
+        lp.marginEnd = dp(CLOSE_MARGIN_DP)
+        return lp
+    }
+
+    private fun applyCloseButtonInsets(button: View, container: View, insets: WindowInsetsCompat) {
+        val bars = insets.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+        )
+        val location = IntArray(2)
+        container.getLocationInWindow(location)
+        val windowWidth = container.rootView.width
+        val overlapTop = PdfViewerHelpers.insetOverlap(bars.top, location[1])
+        val rightEdgeGap = if (windowWidth > 0) windowWidth - (location[0] + container.width) else 0
+        val overlapRight = PdfViewerHelpers.insetOverlap(bars.right, rightEdgeGap)
+        val overlapLeft = PdfViewerHelpers.insetOverlap(bars.left, location[0])
+        val lp = button.layoutParams as? FrameLayout.LayoutParams ?: return
+        val isRtl = container.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val top = dp(CLOSE_MARGIN_DP) + overlapTop
+        val end = dp(CLOSE_MARGIN_DP) + if (isRtl) overlapLeft else overlapRight
+        if (lp.topMargin != top || lp.marginEnd != end) {
+            lp.topMargin = top
+            lp.marginEnd = end
+            button.layoutParams = lp
+        }
+    }
+
+    private fun fadeIn(view: View) {
+        // ViewPropertyAnimator honours the system animator duration scale (0 when animations are off).
+        view.alpha = 0f
+        view.animate()
+            .alpha(1f)
+            .setDuration(FADE_IN_MS)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    private fun installBackHandler() {
+        removeBackHandler()
+        val activity = bridge.activity ?: return
+        val callback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                dismiss(emitClose = true)
+            }
+        }
+        activity.onBackPressedDispatcher.addCallback(activity, callback)
+        backCallback = callback
+    }
+
+    private fun removeBackHandler() {
+        backCallback?.remove()
+        backCallback = null
     }
 
     private fun finishOpen(call: PluginCall) {
@@ -452,6 +551,8 @@ class PdfViewerPlugin : Plugin() {
     }
 
     private fun dismiss(emitClose: Boolean) {
+        removeBackHandler()
+        host?.animate()?.cancel()
         removeUnderWebViewLayoutListener()
         touchRouter?.release()
         touchRouter = null
@@ -527,4 +628,12 @@ class PdfViewerPlugin : Plugin() {
     }
 
     private val resources get() = context.resources
+
+    private companion object {
+        const val CLOSE_TARGET_DP = 48
+        const val CLOSE_MARGIN_DP = 8
+        const val FADE_IN_MS = 220L
+        const val CLOSE_SCRIM_COLOR = 0x8C000000.toInt() // black @ 55%
+        const val CLOSE_RIPPLE_COLOR = 0x40FFFFFF // white @ 25%
+    }
 }

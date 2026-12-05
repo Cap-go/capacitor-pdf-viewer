@@ -54,6 +54,156 @@ describe('PdfViewerWeb', () => {
     expect(document.querySelector('iframe[title="PDF Viewer"]')).toBe(frameBefore);
   });
 
+  it('renders an accessible fullscreen overlay and moves focus into it', async () => {
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    trigger.focus();
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.getAttribute('aria-modal')).toBe('true');
+    const closeBtn = document.querySelector('button[aria-label="Close PDF viewer"]');
+    expect(closeBtn).not.toBeNull();
+    expect(document.activeElement).toBe(closeBtn);
+    await viewer.close();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('closes the fullscreen overlay on Escape', async () => {
+    let closed = 0;
+    const handle = await viewer.addListener('close', () => {
+      closed += 1;
+    });
+    try {
+      await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(document.querySelector('iframe[title="PDF Viewer"]')).toBeNull();
+      expect(closed).toBe(1);
+    } finally {
+      await handle.remove();
+    }
+  });
+
+  it('makes the page behind the overlay inert and restores it on close', async () => {
+    const background = document.createElement('main');
+    const alreadyInert = document.createElement('aside');
+    alreadyInert.setAttribute('inert', '');
+    document.body.append(background, alreadyInert);
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    expect(background.hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('[role="dialog"]')?.hasAttribute('inert')).toBe(false);
+    await viewer.close();
+    expect(background.hasAttribute('inert')).toBe(false);
+    expect(alreadyInert.hasAttribute('inert')).toBe(true);
+  });
+
+  it('releases background inertness while the overlay is hidden', async () => {
+    const background = document.createElement('main');
+    document.body.appendChild(background);
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    expect(background.hasAttribute('inert')).toBe(true);
+    await viewer.hide();
+    expect(background.hasAttribute('inert')).toBe(false);
+    await viewer.show();
+    expect(background.hasAttribute('inert')).toBe(true);
+    await viewer.close();
+    expect(background.hasAttribute('inert')).toBe(false);
+  });
+
+  it('never makes the page inert for an inline viewer hosted by a direct body child', async () => {
+    const target = document.createElement('div');
+    target.id = 'inline-pdf';
+    const sibling = document.createElement('main');
+    document.body.append(target, sibling);
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'inline', elementId: 'inline-pdf' });
+    await viewer.hide();
+    await viewer.show();
+    expect(sibling.hasAttribute('inert')).toBe(false);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await viewer.close();
+    expect(target.isConnected).toBe(true);
+    expect(sibling.hasAttribute('inert')).toBe(false);
+  });
+
+  it('moves focus out on hide and back into the dialog on show', async () => {
+    const trigger = document.createElement('button');
+    const other = document.createElement('button');
+    document.body.append(trigger, other);
+    trigger.focus();
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    const closeBtn = document.querySelector('button[aria-label="Close PDF viewer"]');
+    expect(document.activeElement).toBe(closeBtn);
+    await viewer.hide();
+    expect(document.activeElement).toBe(trigger);
+    other.focus();
+    await viewer.show();
+    expect(document.activeElement).toBe(closeBtn);
+    await viewer.close();
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('leaves app focus alone when closing a hidden viewer', async () => {
+    const trigger = document.createElement('button');
+    const other = document.createElement('button');
+    document.body.append(trigger, other);
+    trigger.focus();
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    await viewer.hide();
+    other.focus();
+    await viewer.close();
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('restores focus to the opener when the visible viewer closes', async () => {
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    trigger.focus();
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    await viewer.close();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('resolves a concurrent close only after the overlay is removed', async () => {
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    const first = viewer.close();
+    await viewer.close();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await first;
+  });
+
+  it('finishes a pending close before a new open captures focus', async () => {
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    trigger.focus();
+    const events: string[] = [];
+    const onClose = await viewer.addListener('close', () => events.push('close'));
+    const onLoad = await viewer.addListener('load', () => events.push('load'));
+    try {
+      await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+      events.length = 0;
+      const closing = viewer.close();
+      await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+      await closing;
+      expect(events).toEqual(['close', 'load']);
+      expect(document.querySelectorAll('[role="dialog"]').length).toBe(1);
+      expect(document.activeElement).toBe(document.querySelector('button[aria-label="Close PDF viewer"]'));
+      await viewer.close();
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      await onClose.remove();
+      await onLoad.remove();
+    }
+  });
+
+  it('ignores Escape while the overlay is hidden', async () => {
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    await viewer.hide();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.querySelector('iframe[title="PDF Viewer"]')).not.toBeNull();
+  });
+
   it('opens url sources with forwarded headers', async () => {
     const pdfBytes = Uint8Array.from(atob(SAMPLE_PDF_BASE64), (char) => char.charCodeAt(0));
     const originalFetch = globalThis.fetch;
