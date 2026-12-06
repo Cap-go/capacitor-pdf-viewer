@@ -1,6 +1,6 @@
 {
   "name": "@capgo/capacitor-pdf-viewer",
-  "version": "9.0.1",
+  "version": "9.0.2",
   "description": "Capacitor plugin for opening PDFs inside the app.",
   "main": "dist/plugin.cjs.js",
   "module": "dist/esm/index.js",

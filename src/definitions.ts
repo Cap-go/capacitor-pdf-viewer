@@ -130,7 +130,9 @@ export interface OpenPdfOptions {
   layout?: PdfLayoutOptions;
   /**
    * DOM element id used when `mode` is `inline`.
-   * Native code measures this element and places the viewer over it.
+   * Native code measures this element and places the viewer over it. On iOS and Android the viewer measures the
+   * element again and follows it when the WebView is resized (rotation, folding or unfolding a foldable,
+   * multi-window resize). It does not follow page scrolling.
    *
    * @since 8.0.0
    */
