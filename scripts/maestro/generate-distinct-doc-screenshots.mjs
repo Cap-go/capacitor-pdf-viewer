@@ -2,9 +2,10 @@
 /** Distinct PR doc screenshots until Maestro CI artifacts replace them. */
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 
-const root = new URL('../..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../..', import.meta.url));
 const outDir = join(root, 'docs/screenshots');
 mkdirSync(outDir, { recursive: true });
 

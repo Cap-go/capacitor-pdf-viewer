@@ -71,6 +71,8 @@ class PdfViewerTests: XCTestCase {
     func testColorFromHexInvalid() {
         XCTAssertNil(PdfViewer.color(fromHex: "nope"))
         XCTAssertNil(PdfViewer.color(fromHex: "#12345"))
+        XCTAssertNil(PdfViewer.color(fromHex: "0x1234"))
+        XCTAssertNil(PdfViewer.color(fromHex: "#0X123456"))
     }
 
     func testSizeTrackingIgnoresFirstLayoutAndJitter() {

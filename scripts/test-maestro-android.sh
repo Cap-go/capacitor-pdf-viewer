@@ -5,13 +5,10 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EXAMPLE_DIR="$ROOT_DIR/example-app"
 APK_PATH="$EXAMPLE_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
 RESULTS_DIR="$ROOT_DIR/maestro-results"
-FLOW_PATH="${CAPGO_MAESTRO_FLOW_PATH:-$ROOT_DIR/example-app/.maestro/background-color}"
+FLOW_PATH="${CAPGO_MAESTRO_FLOW_PATH:-$ROOT_DIR/example-app/.maestro/background-color/background-color-auto.yaml}"
 APP_ID="app.capgo.pdfviewer"
+# Reuse an existing APK only when the caller asks for it, so a stale build never hides source changes.
 SKIP_BUILD="${CAPGO_MAESTRO_SKIP_BUILD:-0}"
-
-if [[ -f "$APK_PATH" ]]; then
-  SKIP_BUILD=1
-fi
 
 if [[ ! -d "$FLOW_PATH" && ! -f "$FLOW_PATH" ]]; then
   echo "Maestro flow path not found: $FLOW_PATH" >&2
@@ -41,14 +38,16 @@ wait_for_device() {
   local timeout_seconds="${CAPGO_MAESTRO_EMULATOR_BOOT_TIMEOUT_SECONDS:-180}"
   local deadline=$((SECONDS + timeout_seconds))
 
-  adb -s "$DEVICE_ID" wait-for-device
-
   while ((SECONDS < deadline)); do
-    local boot_completed
-    boot_completed="$(adb -s "$DEVICE_ID" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
-    if [[ "$boot_completed" == "1" ]]; then
-      return 0
+    local state boot_completed
+    state="$(adb -s "$DEVICE_ID" get-state 2>/dev/null | tr -d '\r' || true)"
+    if [[ "$state" == "device" ]]; then
+      boot_completed="$(adb -s "$DEVICE_ID" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+      if [[ "$boot_completed" == "1" ]]; then
+        return 0
+      fi
     fi
+    sleep 2
   done
 
   echo "Android device $DEVICE_ID did not finish booting within ${timeout_seconds} seconds." >&2
@@ -94,11 +93,21 @@ mkdir -p "$RESULTS_DIR"
 MAESTRO_WS="$RESULTS_DIR/maestro-workspace"
 rm -rf "$MAESTRO_WS"
 mkdir -p "$MAESTRO_WS"
-cp "$ROOT_DIR/example-app/.maestro/background-color/background-color-auto.yaml" "$MAESTRO_WS/"
+# Stage the selected flow with the files next to it (subflows, scripts). A directory keeps its own config flows.
+if [[ -d "$FLOW_PATH" ]]; then
+  cp -R "$FLOW_PATH"/. "$MAESTRO_WS/"
+  FLOW_LIST="$(awk '/^flows:/ { inside = 1; next } inside && /^[[:space:]]*-/ { print } inside && /^[^[:space:]-]/ { inside = 0 }' "$FLOW_PATH/config.yaml" 2>/dev/null || true)"
+  if [[ -z "$FLOW_LIST" ]]; then
+    FLOW_LIST="  - background-color-auto.yaml"
+  fi
+else
+  cp -R "$(dirname "$FLOW_PATH")"/. "$MAESTRO_WS/"
+  FLOW_LIST="  - $(basename "$FLOW_PATH")"
+fi
 cat > "$MAESTRO_WS/config.yaml" <<EOF
 testOutputDir: $RESULTS_DIR
 flows:
-  - background-color-auto.yaml
+$FLOW_LIST
 EOF
 
 if [[ "$USE_LOGCAT_E2E" == "1" ]]; then
@@ -106,7 +115,7 @@ if [[ "$USE_LOGCAT_E2E" == "1" ]]; then
   exit 1
 fi
 
-ANDROID_SERIAL="$DEVICE_ID" MAESTRO_CLI_NO_ANALYTICS=1 maestro test \
+ANDROID_SERIAL="$DEVICE_ID" MAESTRO_CLI_NO_ANALYTICS=1 maestro --device "$DEVICE_ID" test \
   "$MAESTRO_WS" \
   --debug-output "$RESULTS_DIR/artifacts" \
   --flatten-debug-output \

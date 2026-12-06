@@ -278,7 +278,9 @@ class PdfViewerPlugin : Plugin() {
         bridge.activity.runOnUiThread {
             activeViewer.setCanvasBackgroundColor(parsed)
             if (!underWebView) {
-                container.setBackgroundColor(parsed)
+                // The canvas owns the requested color; painting the container too would composite a
+                // translucent color twice in the page gaps.
+                container.setBackgroundColor(Color.TRANSPARENT)
             }
             call.resolve()
         }
@@ -412,7 +414,7 @@ class PdfViewerPlugin : Plugin() {
         container.setBackgroundColor(
             when {
                 underWebView -> Color.TRANSPARENT
-                parsedBackground != null -> parsedBackground
+                parsedBackground != null -> Color.TRANSPARENT
                 else -> Color.BLACK
             },
         )

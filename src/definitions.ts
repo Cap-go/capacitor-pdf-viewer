@@ -152,7 +152,8 @@ export interface OpenPdfOptions {
   scrollMode?: PdfScrollMode;
   /**
    * Background color for the area around and between PDF pages (`#RRGGBB` or `#AARRGGBB`).
-   * When omitted or invalid, Android uses black and iOS uses `systemBackground` (clear in `underWebView`).
+   * When omitted or invalid, Android uses black (a transparent canvas in `underWebView` mode or when `toBack` is true)
+   * and iOS uses `systemBackground` (clear in `underWebView`).
    * On web this colors the viewer host around the embedded browser PDF frame.
    *
    * @platform android, ios, web

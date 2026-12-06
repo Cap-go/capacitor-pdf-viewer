@@ -65,6 +65,8 @@ import UIKit
         }
         let length = cleaned.count
         guard length == 6 || length == 8 else { return nil }
+        let hexDigits = CharacterSet(charactersIn: "0123456789abcdefABCDEF")
+        guard cleaned.unicodeScalars.allSatisfy({ hexDigits.contains($0) }) else { return nil }
         let scanner = Scanner(string: cleaned)
         var value: UInt64 = 0
         guard scanner.scanHexInt64(&value), scanner.isAtEnd else { return nil }

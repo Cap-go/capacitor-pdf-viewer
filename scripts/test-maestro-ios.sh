@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EXAMPLE_DIR="$ROOT_DIR/example-app"
-FLOW_PATH="${CAPGO_MAESTRO_FLOW_PATH:-$ROOT_DIR/example-app/.maestro/background-color}"
+FLOW_PATH="${CAPGO_MAESTRO_FLOW_PATH:-$ROOT_DIR/example-app/.maestro/background-color/background-color-auto.yaml}"
 RESULTS_DIR="${CAPGO_MAESTRO_RESULTS_DIR:-$ROOT_DIR/maestro-results-ios}"
 SKIP_BUILD="${CAPGO_MAESTRO_SKIP_BUILD:-0}"
 USE_LOG_E2E="${CAPGO_MAESTRO_IOS_LOG:-0}"
@@ -75,11 +75,21 @@ mkdir -p "$RESULTS_DIR"
 MAESTRO_WS="$RESULTS_DIR/maestro-workspace"
 rm -rf "$MAESTRO_WS"
 mkdir -p "$MAESTRO_WS"
-cp "$ROOT_DIR/example-app/.maestro/background-color/background-color-auto.yaml" "$MAESTRO_WS/"
+# Stage the selected flow with the files next to it (subflows, scripts). A directory keeps its own config flows.
+if [[ -d "$FLOW_PATH" ]]; then
+  cp -R "$FLOW_PATH"/. "$MAESTRO_WS/"
+  FLOW_LIST="$(awk '/^flows:/ { inside = 1; next } inside && /^[[:space:]]*-/ { print } inside && /^[^[:space:]-]/ { inside = 0 }' "$FLOW_PATH/config.yaml" 2>/dev/null || true)"
+  if [[ -z "$FLOW_LIST" ]]; then
+    FLOW_LIST="  - background-color-auto.yaml"
+  fi
+else
+  cp -R "$(dirname "$FLOW_PATH")"/. "$MAESTRO_WS/"
+  FLOW_LIST="  - $(basename "$FLOW_PATH")"
+fi
 cat > "$MAESTRO_WS/config.yaml" <<EOF
 testOutputDir: $RESULTS_DIR
 flows:
-  - background-color-auto.yaml
+$FLOW_LIST
 EOF
 
 if [[ "$USE_LOG_E2E" == "1" ]]; then

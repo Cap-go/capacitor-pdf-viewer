@@ -223,7 +223,9 @@ const withE2eTimeout = (promise, label) => {
 
 const openE2eViewer = async (source, options = {}) => {
   if (import.meta.env.VITE_MAESTRO_FULLSCREEN_BG === '1') {
-    return openFullscreenFromSource(source, { nativeUi: false, ...options });
+    // A .fullScreen presentation hides the web view (and the DOM status), so keep the native Close control as the
+    // visible anchor for Maestro while the PDF is open. Statuses are asserted after close, when the DOM is back.
+    return openFullscreenFromSource(source, { nativeUi: true, ...options });
   }
   const result = await PdfViewer.open({
     source,
@@ -241,6 +243,14 @@ const openE2eViewer = async (source, options = {}) => {
 };
 
 const normalizeArgbHex = (hex) => hex.trim().toLowerCase();
+
+const e2eFullscreen = import.meta.env.VITE_MAESTRO_FULLSCREEN_BG === '1';
+/** How long a verified viewer stays open so Maestro can capture it before the app closes it. */
+const E2E_HOLD_MS = 1200;
+const holdThenClose = async () => {
+  await new Promise((resolve) => window.setTimeout(resolve, E2E_HOLD_MS));
+  await PdfViewer.close().catch(() => {});
+};
 
 const expectNativeBackground = async (expectedArgb) => {
   await new Promise((resolve) => window.setTimeout(resolve, 600));
@@ -284,9 +294,7 @@ const runE2eOpenWithColor = async () => {
     await PdfViewer.setBackgroundColor({ color: '#335577' });
     await expectNativeBackground('#ff335577');
     await setE2eStatus('E2E: set-bg-while-open ok #ff335577');
-    window.setTimeout(() => {
-      void PdfViewer.close().catch(() => {});
-    }, 1200);
+    await holdThenClose();
     log('e2e', 'E2E: open-with-color ok');
     return true;
   } catch (error) {
@@ -313,11 +321,12 @@ const runE2eOpenWithoutColor = async () => {
     } else {
       const { color } = await PdfViewer.getViewerBackgroundColor();
       setE2eNativeBgLabel(normalizeArgbHex(color));
-      if (normalizeArgbHex(color) === '#ff224466') {
+      if (['#ff224466', '#ff335577'].includes(normalizeArgbHex(color))) {
         throw new Error('default open still shows custom color');
       }
     }
-    await PdfViewer.close();
+    await setE2eStatus('E2E: default-bg verified open');
+    await holdThenClose();
     await setE2eStatus('E2E: open-without-color ok');
     return true;
   } catch (error) {

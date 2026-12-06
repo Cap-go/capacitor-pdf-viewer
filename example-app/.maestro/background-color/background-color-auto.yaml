@@ -17,9 +17,12 @@ appId: app.capgo.pdfviewer
     timeout: 90000
 - tapOn: 'E2E open without bg'
 - extendedWaitUntil:
-    visible: 'E2E: open-without-color ok'
+    visible: 'E2E: default-bg verified open'
     timeout: 90000
 - takeScreenshot: e2e-default-bg-open
+- extendedWaitUntil:
+    visible: 'E2E: open-without-color ok'
+    timeout: 90000
 - tapOn: 'E2E invalid colors'
 - extendedWaitUntil:
     visible: 'E2E: invalid-color ok'
