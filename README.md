@@ -94,7 +94,7 @@ No plugin API was removed: the JavaScript API of v9 is the same as v8.
 The viewer keeps its layout, current page and zoom when the device folds, unfolds or the window resizes.
 
 - **iPhone Duo**: tested on the iPhone Duo simulator (iOS 27.2) on the folded cover screen, the unfolded inner screen, and through a live fold and unfold.
-- **Android foldables**: tested on a Pixel 9 Pro Fold emulator (Android 16) folded, unfolded and through a live fold. With the fold `configChanges` (`screenSize|smallestScreenSize|screenLayout`, as the Capacitor template does) on your activity, the viewer stays open, inline viewers follow their box, and the current page is kept. If your activity is recreated instead, open the viewer again.
+- **Android foldables**: tested on a Pixel 9 Pro Fold emulator (Android 16) folded, unfolded and through a live fold. With the fold `configChanges` (`screenSize|smallestScreenSize|screenLayout`, as the Capacitor template does) on your activity, the viewer stays open and the current page is kept. If your activity is recreated instead, open the viewer again. Inline viewers re-measure their element after the window settles; if your page reflows that element later (for example after an async layout change), close and reopen the inline viewer, since `updateLayout` only applies to `underWebView` / `toBack`.
 
 ## Install
 
