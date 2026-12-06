@@ -244,6 +244,10 @@ class PdfViewerView @JvmOverloads constructor(
     private fun rebuildLayout() {
         if (width <= 0 || pageCount == 0 || pointWidths.isEmpty()) return
         val maxPageWidth = pointWidths.maxOrNull() ?: return
+        // Remember where the reader is before the page sizes change, so a rotation, fold / unfold or zoom
+        // keeps the same page and spot instead of keeping a stale pixel offset.
+        val hadLayout = pageOffsets.size == pageCount && pageHeights.size == pageCount
+        val anchor = if (hadLayout) PdfViewerHelpers.scrollAnchor(pageOffsets, pageHeights, scrollY) else null
         fitScale = (width.toFloat() / maxPageWidth).coerceAtLeast(0.01f)
         val scale = fitScale * userScale
         pageWidths = FloatArray(pageCount)
@@ -257,6 +261,10 @@ class PdfViewerView @JvmOverloads constructor(
             offset += pageHeights[i] + pageGap()
         }
         contentHeight = offset
+        if (anchor != null && continuous) {
+            scroller.forceFinished(true)
+            scrollY = PdfViewerHelpers.scrollForAnchor(pageOffsets, pageHeights, anchor.first, anchor.second)
+        }
         scrollY = scrollY.coerceIn(0f, maxScroll())
         clearBitmaps()
         renderVisiblePages()
