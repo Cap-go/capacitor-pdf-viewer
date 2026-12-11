@@ -267,8 +267,6 @@ await PdfViewer.updateLayout({ x: 0, y: 0, width: 360, height: 640 });
 
 See **`example-app/`** (button **Custom UI (toBack)**) for a working demo.
 
-## API
-
 <!-- capgo-related-plugins:start -->
 ## Related Capgo Plugins
 
@@ -283,6 +281,8 @@ This plugin is a focused, lightweight package. If you need a broader native feat
 - [`@capgo/capacitor-pdf-generator`](https://github.com/Cap-go/capacitor-pdf-generator) ([docs](https://capgo.app/docs/plugins/pdf-generator/)) — Generate PDFs from HTML/URLs with `capacitor-pdf-generator` and display them in-app with `capacitor-pdf-viewer`.
 
 <!-- capgo-related-plugins:end -->
+
+## API
 
 <docgen-index>
 
