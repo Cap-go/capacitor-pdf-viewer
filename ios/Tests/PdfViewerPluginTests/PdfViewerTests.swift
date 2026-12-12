@@ -54,6 +54,27 @@ class PdfViewerTests: XCTestCase {
         XCTAssertEqual(implementation.getPluginVersion(), "native")
     }
 
+    func testColorFromHexRRGGBB() {
+        let color = PdfViewer.color(fromHex: "#1a2b3c")
+        XCTAssertNotNil(color)
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        color?.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        XCTAssertEqual(red, 26 / 255, accuracy: 0.01)
+        XCTAssertEqual(green, 43 / 255, accuracy: 0.01)
+        XCTAssertEqual(blue, 60 / 255, accuracy: 0.01)
+        XCTAssertEqual(alpha, 1, accuracy: 0.01)
+    }
+
+    func testColorFromHexInvalid() {
+        XCTAssertNil(PdfViewer.color(fromHex: "nope"))
+        XCTAssertNil(PdfViewer.color(fromHex: "#12345"))
+        XCTAssertNil(PdfViewer.color(fromHex: "0x1234"))
+        XCTAssertNil(PdfViewer.color(fromHex: "#0X123456"))
+    }
+
     func testSizeTrackingIgnoresFirstLayoutAndJitter() {
         XCTAssertFalse(PdfSizeTrackingView.isMeaningfulChange(from: .zero, to: CGSize(width: 466, height: 678)))
         XCTAssertFalse(PdfSizeTrackingView.isMeaningfulChange(

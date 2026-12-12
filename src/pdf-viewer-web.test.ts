@@ -379,4 +379,85 @@ describe('PdfViewerWeb', () => {
     });
     await expect(viewer.setZoom({ scale: 1.5 })).resolves.toBeUndefined();
   });
+
+  it('applies backgroundColor on open and setBackgroundColor while open', async () => {
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'fullscreen',
+      backgroundColor: '#223344',
+    });
+    const frame = document.querySelector('iframe[title="PDF Viewer"]') as HTMLIFrameElement;
+    const host = frame.parentElement?.parentElement ?? frame.parentElement;
+    expect(frame.style.background).toBe('#223344');
+    expect(host?.style.background).toBe('#223344');
+    await viewer.setBackgroundColor({ color: '#aabbcc' });
+    expect(frame.style.background).toBe('#aabbcc');
+    expect(host?.style.background).toBe('#aabbcc');
+  });
+
+  it('rejects invalid setBackgroundColor values', async () => {
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'fullscreen',
+    });
+    await expect(viewer.setBackgroundColor({ color: 'nope' })).rejects.toThrow(/Invalid color/i);
+  });
+
+  it('does not paint inline host #111 when backgroundColor is omitted', async () => {
+    const host = document.createElement('div');
+    host.id = 'inline-host-test';
+    document.body.appendChild(host);
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'inline',
+      elementId: 'inline-host-test',
+    });
+    const frame = document.querySelector('iframe[title="PDF Viewer"]') as HTMLIFrameElement;
+    expect(frame.style.background).not.toBe('#111');
+    expect(host.style.background).not.toBe('#111');
+    expect(frame.style.background).toBe('');
+    expect(host.style.background).toBe('');
+  });
+  it('reads back the applied color as #aarrggbb and the fullscreen default otherwise', async () => {
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'fullscreen',
+      backgroundColor: '#223344',
+    });
+    await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#ff223344' });
+    await viewer.setBackgroundColor({ color: '#80AABBCC' });
+    await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#80aabbcc' });
+    await viewer.close();
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#eb000000' });
+  });
+
+  it('restores the inline host background on close', async () => {
+    const host = document.createElement('div');
+    host.id = 'inline-host-restore';
+    host.style.background = 'rgb(1, 2, 3)';
+    document.body.appendChild(host);
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'inline',
+      elementId: 'inline-host-restore',
+      backgroundColor: '#223344',
+    });
+    await viewer.setBackgroundColor({ color: '#aabbcc' });
+    await viewer.close();
+    expect(host.style.background).toBe('rgb(1, 2, 3)');
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'inline',
+      elementId: 'inline-host-restore',
+    });
+    expect(host.style.background).toBe('rgb(1, 2, 3)');
+    await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#00000000' });
+  });
 });

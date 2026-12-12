@@ -1,5 +1,6 @@
 import { WebPlugin } from '@capacitor/core';
 
+import { normalizeArgbHex, parseCssHexColor } from './color-utils';
 import type {
   GoToPageOptions,
   OpenPdfOptions,
@@ -9,7 +10,11 @@ import type {
   PdfPageCountResult,
   PdfViewerPlugin,
   PluginVersionResult,
+  SetBackgroundColorOptions,
+  E2eHarnessState,
+  SetE2eHarnessLabelOptions,
   SetZoomOptions,
+  ViewerBackgroundColorResult,
 } from './definitions';
 import { inferSourceType, sourceToBlobUrl } from './source-utils';
 
@@ -26,6 +31,12 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
   private removeKeyListener: (() => void) | null = null;
   private releaseBackground: (() => void) | null = null;
   private pendingExit: Promise<void> | null = null;
+  /** Normalized `#aarrggbb` of the color this plugin applied to the open viewer, or null when none was set. */
+  private viewerColorArgb: string | null = null;
+  /** What the viewer shows when no color was applied: the overlay default in fullscreen, transparent inline. */
+  private defaultViewerColorArgb = TRANSPARENT_ARGB;
+  /** Inline host element and its background before this plugin first wrote to it, restored on close. */
+  private inlineHostRestore: { host: HTMLElement; background: string } | null = null;
 
   private rejectUnderWebView(options: OpenPdfOptions): void {
     if (options.toBack === true || options.mode === 'underWebView') {
@@ -76,6 +87,7 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
       this.page = Math.max(1, options.page ?? 1);
       const url = `${blobUrl}#page=${this.page}`;
 
+      const parsedBackground = parseCssHexColor(options.backgroundColor);
       const frame = document.createElement('iframe');
       frame.title = 'PDF Viewer';
       frame.src = url;
@@ -84,8 +96,11 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
         border: '0',
         width: '100%',
         height: '100%',
-        background: '#111',
       });
+      if (parsedBackground) {
+        frame.style.background = parsedBackground;
+      }
+      const parsedArgb = normalizeArgbHex(options.backgroundColor);
 
       let host: HTMLElement;
       if (mode === 'inline' && options.elementId) {
@@ -98,7 +113,14 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
         }
         target.replaceChildren();
         host = target;
-        Object.assign(host.style, { position: host.style.position || 'relative', overflow: 'hidden' });
+        Object.assign(host.style, {
+          position: host.style.position || 'relative',
+          overflow: 'hidden',
+        });
+        this.inlineHostRestore = { host, background: host.style.background };
+        if (parsedBackground) {
+          host.style.background = parsedBackground;
+        }
         host.appendChild(frame);
       } else {
         host = document.createElement('div');
@@ -108,6 +130,9 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
         host.setAttribute('aria-label', 'PDF Viewer');
         // Overlay mode on web always shows the browser chrome (nativeUi: false is rejected above).
         ensureOverlayStyles();
+        if (parsedBackground) {
+          host.style.background = parsedBackground;
+        }
         const toolbar = document.createElement('div');
         toolbar.className = `${OVERLAY_CLASS}__toolbar`;
         const closeBtn = document.createElement('button');
@@ -134,6 +159,8 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
 
       this.host = host;
       this.overlay = mode === 'inline' ? null : host;
+      this.viewerColorArgb = parsedArgb;
+      this.defaultViewerColorArgb = mode === 'inline' ? TRANSPARENT_ARGB : OVERLAY_DEFAULT_ARGB;
       this.frame = frame;
       this.pageCount = 1;
       const result = { pageCount: this.pageCount, page: this.page };
@@ -205,6 +232,39 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
       throw new Error('No PDF is open');
     }
     void options;
+  }
+
+  async setBackgroundColor(options: SetBackgroundColorOptions): Promise<void> {
+    if (!this.frame || !this.host) {
+      throw new Error('No PDF is open');
+    }
+    const parsed = parseCssHexColor(options.color);
+    if (!parsed) {
+      throw new Error('Invalid color; expected #RRGGBB or #AARRGGBB');
+    }
+    this.frame.style.background = parsed;
+    this.host.style.background = parsed;
+    this.viewerColorArgb = normalizeArgbHex(options.color);
+  }
+
+  async getViewerBackgroundColor(): Promise<ViewerBackgroundColorResult> {
+    if (!this.host) {
+      throw new Error('No PDF is open');
+    }
+    // Browsers serialize style colors as rgb()/rgba(), so report the color we stored instead of parsing it back.
+    return { color: this.viewerColorArgb ?? this.defaultViewerColorArgb };
+  }
+
+  async setE2eHarnessLabel(_options: SetE2eHarnessLabelOptions): Promise<void> {
+    void _options;
+  }
+
+  async setE2eHarnessState(_options: E2eHarnessState): Promise<void> {
+    void _options;
+  }
+
+  async getE2eHarnessState(): Promise<E2eHarnessState> {
+    return { autoPassComplete: false };
   }
 
   async getPageCount(): Promise<PdfPageCountResult> {
@@ -298,6 +358,10 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     this.restoreFocusTo = null;
     const revoke = this.revokeUrl;
     this.revokeUrl = null;
+    const inlineHostRestore = this.inlineHostRestore;
+    this.inlineHostRestore = null;
+    this.viewerColorArgb = null;
+    this.defaultViewerColorArgb = TRANSPARENT_ARGB;
 
     if (overlay) {
       if (animate) {
@@ -315,6 +379,9 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     } else {
       frame?.remove();
       host?.replaceChildren();
+    }
+    if (inlineHostRestore) {
+      inlineHostRestore.host.style.background = inlineHostRestore.background;
     }
     revoke?.();
     if (emit) {
@@ -341,6 +408,9 @@ function makeBackgroundInert(overlay: HTMLElement): () => void {
 }
 
 const OVERLAY_CLASS = 'capgo-pdf-viewer-overlay';
+const TRANSPARENT_ARGB = '#00000000';
+/** `rgba(0, 0, 0, 0.92)` from the overlay CSS, as `#aarrggbb`. */
+const OVERLAY_DEFAULT_ARGB = '#eb000000';
 const OVERLAY_STYLE_ID = 'capgo-pdf-viewer-overlay-styles';
 const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 
@@ -378,9 +448,9 @@ const OVERLAY_CSS = `
   min-height: 44px;
   margin: 0;
   padding: 0 16px;
-  border: 0;
+  border: 1px solid rgba(255, 255, 255, 0.32);
   border-radius: 22px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(28, 28, 30, 0.88);
   color: #fff;
   font: 600 15px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   cursor: pointer;
@@ -395,12 +465,12 @@ const OVERLAY_CSS = `
 }
 @media (hover: hover) and (pointer: fine) {
   .${OVERLAY_CLASS}__close:hover {
-    background: rgba(255, 255, 255, 0.22);
+    background: rgba(48, 48, 52, 0.92);
   }
 }
 .${OVERLAY_CLASS}__close:active {
   transform: scale(0.97);
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(64, 64, 68, 0.96);
 }
 .${OVERLAY_CLASS}__close:focus-visible {
   outline: 2px solid #fff;
