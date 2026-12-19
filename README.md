@@ -5,7 +5,7 @@
 <div align="center">
   <p><b>Capgo</b>: push fixes to your Capacitor users in minutes, build signed iOS and Android apps without a Mac, and roll back in one click.</p>
   <h2><a href="https://capgo.app/register/?ref=plugin_pdf_viewer">➡️ Get started for free</a></h2>
-  <p>14-day unlimited free trial. No credit card required</p>
+  <p>14-day free trial</p>
   <p><a href="https://capgo.app/consulting/?ref=plugin_pdf_viewer">Missing a feature? We'll build the plugin for you 💪</a></p>
 </div>
 
@@ -273,6 +273,21 @@ await PdfViewer.updateLayout({ x: 0, y: 0, width: 360, height: 640 });
 **Web:** `underWebView` / `toBack` is not available in the browser implementation. Use fullscreen or inline on web, or test custom UI on iOS/Android.
 
 See **`example-app/`** (button **Custom UI (toBack)**) for a working demo.
+
+<!-- capgo-related-plugins:start -->
+## Related Capgo Plugins
+
+### Need more features? Full-suite Capgo plugins
+
+This plugin is a focused, lightweight package. If you need a broader native feature set in one plugin:
+
+- [`@capgo/capacitor-file-opener`](https://github.com/Cap-go/capacitor-file-opener) ([docs](https://capgo.app/docs/plugins/file-opener/)) — Need more than Opening and viewing PDF documents on iOS and Android? `@capgo/capacitor-file-opener` includes this plus Opening any non-PDF local file type (DOCX, spreadsheets, images, videos, APKs, archives) via the OS viewer or app chooser.
+
+### Complementary Capgo plugins
+
+- [`@capgo/capacitor-pdf-generator`](https://github.com/Cap-go/capacitor-pdf-generator) ([docs](https://capgo.app/docs/plugins/pdf-generator/)) — Generate PDFs from HTML/URLs with `capacitor-pdf-generator` and display them in-app with `capacitor-pdf-viewer`.
+
+<!-- capgo-related-plugins:end -->
 
 ## API
 
