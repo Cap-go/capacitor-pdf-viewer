@@ -221,12 +221,29 @@ const withE2eTimeout = (promise, label) => {
   ]);
 };
 
+/** Matches CAPGO_MAESTRO_VIEWER_RECT in the Maestro runners. */
+const E2E_INLINE_RECT_CLASS = 'e2e-inline-rect';
+/**
+ * Initial open color, far from the #335577 update (well over the checker tolerance on every channel), so a
+ * screenshot taken before setBackgroundColor lands fails the margin check instead of passing it.
+ */
+const E2E_INITIAL_COLOR = '#aa2211';
+const closeE2eViewer = async () => {
+  try {
+    await PdfViewer.close();
+  } finally {
+    document.documentElement.classList.remove(E2E_INLINE_RECT_CLASS);
+  }
+};
+
 const openE2eViewer = async (source, options = {}) => {
   if (import.meta.env.VITE_MAESTRO_FULLSCREEN_BG === '1') {
     // A .fullScreen presentation hides the web view (and the DOM status), so keep the native Close control as the
     // visible anchor for Maestro while the PDF is open. Statuses are asserted after close, when the DOM is back.
     return openFullscreenFromSource(source, { nativeUi: true, ...options });
   }
+  // Pin the inline viewer to a known rectangle so the margin checker samples inside it, not the app chrome.
+  document.documentElement.classList.add(E2E_INLINE_RECT_CLASS);
   const result = await PdfViewer.open({
     source,
     sourceType: 'base64',
@@ -249,7 +266,7 @@ const e2eFullscreen = import.meta.env.VITE_MAESTRO_FULLSCREEN_BG === '1';
 const E2E_HOLD_MS = 1200;
 const holdThenClose = async () => {
   await new Promise((resolve) => window.setTimeout(resolve, E2E_HOLD_MS));
-  await PdfViewer.close().catch(() => {});
+  await closeE2eViewer().catch(() => {});
 };
 
 const expectNativeBackground = async (expectedArgb) => {
@@ -287,18 +304,19 @@ const runE2eOpenWithColor = async () => {
     setCustomUiVisible(false);
     const source = await bundledSample();
     await withE2eTimeout(
-      openE2eViewer(source, { backgroundColor: '#224466' }),
+      openE2eViewer(source, { backgroundColor: E2E_INITIAL_COLOR }),
       'open-with-color',
     );
-    await expectNativeBackground('#ff224466');
+    await expectNativeBackground(`#ff${E2E_INITIAL_COLOR.slice(1)}`);
     await PdfViewer.setBackgroundColor({ color: '#335577' });
     await expectNativeBackground('#ff335577');
     await setE2eStatus('E2E: set-bg-while-open ok #ff335577');
     await holdThenClose();
     log('e2e', 'E2E: open-with-color ok');
+    await setE2eStatus('E2E: open-with-color ok');
     return true;
   } catch (error) {
-    await PdfViewer.close().catch(() => {});
+    await closeE2eViewer().catch(() => {});
     await setE2eStatus(`E2E: failed ${error?.message ?? error}`);
     return false;
   }
@@ -321,7 +339,7 @@ const runE2eOpenWithoutColor = async () => {
     } else {
       const { color } = await PdfViewer.getViewerBackgroundColor();
       setE2eNativeBgLabel(normalizeArgbHex(color));
-      if (['#ff224466', '#ff335577'].includes(normalizeArgbHex(color))) {
+      if ([`#ff${E2E_INITIAL_COLOR.slice(1)}`, '#ff335577'].includes(normalizeArgbHex(color))) {
         throw new Error('default open still shows custom color');
       }
     }
@@ -330,7 +348,7 @@ const runE2eOpenWithoutColor = async () => {
     await setE2eStatus('E2E: open-without-color ok');
     return true;
   } catch (error) {
-    await PdfViewer.close().catch(() => {});
+    await closeE2eViewer().catch(() => {});
     await setE2eStatus(`E2E: failed ${error?.message ?? error}`);
     return false;
   }
@@ -360,7 +378,7 @@ const runE2eInvalidColors = async () => {
     } catch (setError) {
       rejected = /invalid color/i.test(String(setError?.message ?? setError));
     }
-    await PdfViewer.close();
+    await closeE2eViewer();
     if (!rejected) {
       await setE2eStatus('E2E: invalid setBackgroundColor not rejected');
       return false;
@@ -368,7 +386,7 @@ const runE2eInvalidColors = async () => {
     await setE2eStatus('E2E: invalid-color ok');
     return true;
   } catch (error) {
-    await PdfViewer.close().catch(() => {});
+    await closeE2eViewer().catch(() => {});
     await setE2eStatus(`E2E: failed ${error?.message ?? error}`);
     return false;
   }
@@ -392,11 +410,11 @@ const runE2eRelaunchDefault = async () => {
       const { color } = await PdfViewer.getViewerBackgroundColor();
       setE2eNativeBgLabel(normalizeArgbHex(color));
     }
-    await PdfViewer.close();
+    await closeE2eViewer();
     await setE2eStatus('E2E: relaunch default ok');
     return true;
   } catch (error) {
-    await PdfViewer.close().catch(() => {});
+    await closeE2eViewer().catch(() => {});
     await setE2eStatus(`E2E: failed ${error?.message ?? error}`);
     return false;
   }

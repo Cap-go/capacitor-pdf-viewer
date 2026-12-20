@@ -291,3 +291,16 @@ body.custom-pdf-active .custom-toolbar {
   font-weight: 600;
   font-size: 0.9rem;
 }
+
+/* Maestro E2E: inline viewer pinned to the bottom half, full width (CAPGO_MAESTRO_VIEWER_RECT=0,0.5,1,0.45). */
+html.e2e-inline-rect #inline-pdf {
+  position: fixed;
+  left: 0;
+  top: 50vh;
+  width: 100vw;
+  height: 45vh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  z-index: 5;
+}

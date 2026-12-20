@@ -15,6 +15,15 @@ if [[ ! -d "$FLOW_PATH" && ! -f "$FLOW_PATH" ]]; then
   exit 1
 fi
 
+# The fullscreen flow needs the example app built with VITE_MAESTRO_FULLSCREEN_BG=1; every other flow uses inline.
+if [[ "$(basename "$FLOW_PATH")" == *fullscreen* ]]; then
+  VIEW_MODE="fullscreen"
+  EXAMPLE_BUILD_SCRIPT="build:maestro-e2e"
+else
+  VIEW_MODE="inline"
+  EXAMPLE_BUILD_SCRIPT="build"
+fi
+
 if ! command -v adb >/dev/null 2>&1; then
   echo "adb is required to run Android Maestro tests." >&2
   exit 1
@@ -42,7 +51,7 @@ wait_for_device() {
     local state boot_completed
     state="$(adb -s "$DEVICE_ID" get-state 2>/dev/null | tr -d '\r' || true)"
     if [[ "$state" == "device" ]]; then
-      boot_completed="$(adb -s "$DEVICE_ID" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+      boot_completed="$(adb -s "$DEVICE_ID" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
       if [[ "$boot_completed" == "1" ]]; then
         return 0
       fi
@@ -64,7 +73,7 @@ if [[ "$SKIP_BUILD" != "1" ]]; then
   (
     cd "$EXAMPLE_DIR"
     bun install
-    bun run build
+    bun run "$EXAMPLE_BUILD_SCRIPT"
     if [[ ! -d android ]]; then
       bunx cap add android
     fi
@@ -123,4 +132,9 @@ ANDROID_SERIAL="$DEVICE_ID" MAESTRO_CLI_NO_ANALYTICS=1 maestro --device "$DEVICE
   --output "$RESULTS_DIR/junit.xml"
 
 export CAPGO_MAESTRO_PLATFORM=android
+export CAPGO_MAESTRO_VIEW_MODE="$VIEW_MODE"
+if [[ "$VIEW_MODE" == "inline" ]]; then
+  # The harness pins the inline viewer to the full width of the bottom half while E2E runs (html.e2e-inline-rect).
+  export CAPGO_MAESTRO_VIEWER_RECT="${CAPGO_MAESTRO_VIEWER_RECT:-0,0.5,1,0.45}"
+fi
 bash "$ROOT_DIR/scripts/maestro/post-maestro-checks.sh" "$RESULTS_DIR"

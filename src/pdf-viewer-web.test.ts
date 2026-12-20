@@ -460,4 +460,36 @@ describe('PdfViewerWeb', () => {
     expect(host.style.background).toBe('rgb(1, 2, 3)');
     await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#00000000' });
   });
+
+  it('leaves an app background set before any plugin write untouched on close', async () => {
+    const host = document.createElement('div');
+    host.id = 'inline-host-app-owned';
+    document.body.appendChild(host);
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'inline',
+      elementId: 'inline-host-app-owned',
+    });
+    host.style.backgroundColor = 'rgb(4, 5, 6)';
+    await viewer.close();
+    expect(host.style.backgroundColor).toBe('rgb(4, 5, 6)');
+  });
+
+  it('captures the host background right before the first plugin write and keeps its priority', async () => {
+    const host = document.createElement('div');
+    host.id = 'inline-host-priority';
+    document.body.appendChild(host);
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'inline',
+      elementId: 'inline-host-priority',
+    });
+    host.style.setProperty('background-color', 'rgb(7, 8, 9)', 'important');
+    await viewer.setBackgroundColor({ color: '#aabbcc' });
+    await viewer.close();
+    expect(host.style.getPropertyValue('background-color')).toBe('rgb(7, 8, 9)');
+    expect(host.style.getPropertyPriority('background-color')).toBe('important');
+  });
 });

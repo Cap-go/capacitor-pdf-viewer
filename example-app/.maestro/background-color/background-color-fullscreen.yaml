@@ -1,7 +1,8 @@
 # Fullscreen variant: build the example app with `bun run build:maestro-e2e` and run with
 # CAPGO_MAESTRO_FLOW_PATH=example-app/.maestro/background-color/background-color-fullscreen.yaml.
 # The fullscreen presentation covers the web view, so screenshots anchor on the native Close control and the DOM
-# statuses are asserted after the app closes the viewer.
+# statuses are asserted after the app closes the viewer. The viewer opens with #aa2211 and switches to #335577, so
+# a screenshot taken before the update fails the margin check (tolerance 8) instead of passing it.
 appId: app.capgo.pdfviewer
 ---
 - launchApp:
@@ -15,7 +16,7 @@ appId: app.capgo.pdfviewer
     timeout: 90000
 - takeScreenshot: e2e-custom-bg-open
 - extendedWaitUntil:
-    visible: 'E2E: set-bg-while-open ok #ff335577'
+    visible: 'E2E: open-with-color ok'
     timeout: 90000
 - assertVisible: 'E2E native bg: #ff335577'
 - tapOn: 'E2E open without bg'

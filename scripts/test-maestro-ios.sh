@@ -17,6 +17,15 @@ if [[ ! -d "$FLOW_PATH" && ! -f "$FLOW_PATH" ]]; then
   exit 1
 fi
 
+# The fullscreen flow needs the example app built with VITE_MAESTRO_FULLSCREEN_BG=1; every other flow uses inline.
+if [[ "$(basename "$FLOW_PATH")" == *fullscreen* ]]; then
+  VIEW_MODE="fullscreen"
+  EXAMPLE_BUILD_SCRIPT="build:maestro-e2e"
+else
+  VIEW_MODE="inline"
+  EXAMPLE_BUILD_SCRIPT="build"
+fi
+
 if [[ "$USE_LOG_E2E" != "1" ]] && ! command -v maestro >/dev/null 2>&1; then
   echo "maestro is required to run iOS Maestro tests." >&2
   exit 1
@@ -38,7 +47,7 @@ if [[ "$SKIP_BUILD" != "1" ]]; then
   (
     cd "$EXAMPLE_DIR"
     bun install
-    bun run build
+    bun run "$EXAMPLE_BUILD_SCRIPT"
     if [[ ! -d ios ]]; then
       bunx cap add ios
     fi
@@ -105,4 +114,9 @@ maestro --device "$SIMULATOR_ID" test \
   --output "$RESULTS_DIR/junit.xml"
 
 export CAPGO_MAESTRO_PLATFORM=ios
+export CAPGO_MAESTRO_VIEW_MODE="$VIEW_MODE"
+if [[ "$VIEW_MODE" == "inline" ]]; then
+  # The harness pins the inline viewer to the full width of the bottom half while E2E runs (html.e2e-inline-rect).
+  export CAPGO_MAESTRO_VIEWER_RECT="${CAPGO_MAESTRO_VIEWER_RECT:-0,0.5,1,0.45}"
+fi
 bash "$ROOT_DIR/scripts/maestro/post-maestro-checks.sh" "$RESULTS_DIR"

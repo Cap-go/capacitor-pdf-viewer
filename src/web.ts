@@ -18,6 +18,18 @@ import type {
 } from './definitions';
 import { inferSourceType, sourceToBlobUrl } from './source-utils';
 
+/** Longhands the `background` shorthand writes; saved individually so their priorities survive a restore. */
+const BACKGROUND_LONGHANDS = [
+  'background-color',
+  'background-image',
+  'background-position',
+  'background-size',
+  'background-repeat',
+  'background-origin',
+  'background-clip',
+  'background-attachment',
+];
+
 export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
   private host: HTMLElement | null = null;
   /** The fullscreen overlay we created; null for inline mode, whose host is the app's own element. */
@@ -35,8 +47,28 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
   private viewerColorArgb: string | null = null;
   /** What the viewer shows when no color was applied: the overlay default in fullscreen, transparent inline. */
   private defaultViewerColorArgb = TRANSPARENT_ARGB;
-  /** Inline host element and its background before this plugin first wrote to it, restored on close. */
-  private inlineHostRestore: { host: HTMLElement; background: string } | null = null;
+  /** Inline host element of the open viewer, or null in overlay mode. */
+  private inlineHost: HTMLElement | null = null;
+  /**
+   * Background longhands (value and priority) of the inline host captured right before this plugin first
+   * wrote its background. Null until such a write happens, so close() leaves app-owned backgrounds alone.
+   */
+  private inlineHostRestore: { host: HTMLElement; declarations: [string, string, string][] } | null = null;
+
+  /** Paint the host background, first saving the inline host's own declarations if this is the first write. */
+  private paintHostBackground(host: HTMLElement, color: string): void {
+    if (host === this.inlineHost && !this.inlineHostRestore) {
+      this.inlineHostRestore = {
+        host,
+        declarations: BACKGROUND_LONGHANDS.map((prop) => [
+          prop,
+          host.style.getPropertyValue(prop),
+          host.style.getPropertyPriority(prop),
+        ]),
+      };
+    }
+    host.style.background = color;
+  }
 
   private rejectUnderWebView(options: OpenPdfOptions): void {
     if (options.toBack === true || options.mode === 'underWebView') {
@@ -117,9 +149,10 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
           position: host.style.position || 'relative',
           overflow: 'hidden',
         });
-        this.inlineHostRestore = { host, background: host.style.background };
+        this.inlineHost = host;
+        this.inlineHostRestore = null;
         if (parsedBackground) {
-          host.style.background = parsedBackground;
+          this.paintHostBackground(host, parsedBackground);
         }
         host.appendChild(frame);
       } else {
@@ -243,7 +276,7 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
       throw new Error('Invalid color; expected #RRGGBB or #AARRGGBB');
     }
     this.frame.style.background = parsed;
-    this.host.style.background = parsed;
+    this.paintHostBackground(this.host, parsed);
     this.viewerColorArgb = normalizeArgbHex(options.color);
   }
 
@@ -360,6 +393,7 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     this.revokeUrl = null;
     const inlineHostRestore = this.inlineHostRestore;
     this.inlineHostRestore = null;
+    this.inlineHost = null;
     this.viewerColorArgb = null;
     this.defaultViewerColorArgb = TRANSPARENT_ARGB;
 
@@ -381,7 +415,14 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
       host?.replaceChildren();
     }
     if (inlineHostRestore) {
-      inlineHostRestore.host.style.background = inlineHostRestore.background;
+      const { style } = inlineHostRestore.host;
+      for (const [prop, value, priority] of inlineHostRestore.declarations) {
+        if (value) {
+          style.setProperty(prop, value, priority);
+        } else {
+          style.removeProperty(prop);
+        }
+      }
     }
     revoke?.();
     if (emit) {

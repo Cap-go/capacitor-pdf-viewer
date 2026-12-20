@@ -136,12 +136,20 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
             return
         }
         customBackgroundColor = color
-        pdfView.backgroundColor = color
         if let controller = fullscreenController {
-            let shellColor = customBackgroundColor ?? .systemBackground
-            controller.view.backgroundColor = shellColor
+            controller.view.backgroundColor = color
         }
+        applyPdfRegionBackground(to: pdfView)
         call.resolve()
+    }
+
+    /// Paint the custom color on one layer only. In fullscreen the shell view already shows it behind the PDF view, so a
+    /// translucent color on both would composite twice in the page margins; the PDF view stays clear there instead.
+    private func applyPdfRegionBackground(to pdfView: PDFView) {
+        guard let color = customBackgroundColor else { return }
+        var alpha: CGFloat = 1
+        color.getRed(nil, green: nil, blue: nil, alpha: &alpha)
+        pdfView.backgroundColor = fullscreenController != nil && alpha < 1 ? .clear : color
     }
 
     func getViewerBackgroundColor(call: CAPPluginCall) {
@@ -149,7 +157,11 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
             call.reject("No PDF is open")
             return
         }
-        let hex = PdfViewer.hexString(from: pdfView.backgroundColor ?? .clear)
+        // Report the color the plugin applied (the PDF view may be clear while the fullscreen shell paints it), and
+        // resolve dynamic defaults such as .systemBackground with the view's own traits, not the ambient ones.
+        let color = (customBackgroundColor ?? pdfView.backgroundColor ?? .clear)
+            .resolvedColor(with: pdfView.traitCollection)
+        let hex = PdfViewer.hexString(from: color)
         call.resolve(["color": hex])
     }
 
@@ -397,6 +409,9 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         controller.modalPresentationStyle = .fullScreen
         hostController.present(controller, animated: true)
         fullscreenController = controller
+        if let pdfView {
+            applyPdfRegionBackground(to: pdfView)
+        }
         containerView = controller.view
     }
 
