@@ -1,8 +1,12 @@
 package app.capgo.pdfviewer
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Looper
+import android.view.Surface
 import android.view.View
+import app.capgo.nativesurface.core.NativeSurfaceConfig
 import io.legere.pdfiumandroid.PdfDocument
 import io.legere.pdfiumandroid.PdfPage
 import org.junit.Assert.assertEquals
@@ -23,6 +27,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -194,5 +199,38 @@ class PdfNativeSurfaceTest {
         releaseThird.countDown()
         waitUntil("late document closed") { runCatching { verify(third).close() }.isSuccess }
         assertEquals(false, state("ready"))
+    }
+
+    @Test
+    fun nonFiniteInitialZoomFallsBackToOneAndKeepsRendering() {
+        val surface = mock(Surface::class.java)
+        `when`(surface.isValid).thenReturn(true)
+        `when`(surface.lockHardwareCanvas()).thenAnswer {
+            Canvas(Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888))
+        }
+        for (key in listOf("zoom", "scale")) {
+            for (value in listOf("NaN", "Infinity", "-Infinity")) {
+                val producer = PdfViewerSurfaceProducer(context, FakeOpener(mapOf("/a.pdf" to fakeDocument())))
+                fun state(name: String) = producer.handleCommand("getState", emptyMap())?.get(name)
+                val frames = AtomicInteger()
+                val config = NativeSurfaceConfig("zoom", options = options("/a.pdf") + (key to value))
+                try {
+                    producer.start(config, surface) { frames.incrementAndGet() }
+                    waitUntil("document with $key=$value") { state("ready") == true }
+                    assertEquals("$key=$value", 1.0, state("zoom"))
+                    // The page badge is drawn once the document is loaded. A crash there ends the render thread.
+                    val framesWhenReady = frames.get()
+                    waitUntil("page frames with $key=$value") {
+                        producer.handleCommand("redraw", emptyMap())
+                        frames.get() >= framesWhenReady + 2
+                    }
+
+                    assertEquals(false, producer.handleCommand("setZoom", mapOf(key to value))?.get("ok"))
+                    assertEquals("$key=$value", 1.0, state("zoom"))
+                } finally {
+                    producer.stop()
+                }
+            }
+        }
     }
 }

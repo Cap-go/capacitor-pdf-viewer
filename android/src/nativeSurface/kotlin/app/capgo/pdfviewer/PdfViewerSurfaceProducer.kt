@@ -513,7 +513,9 @@ class PdfViewerSurfaceProducer internal constructor(
         private const val MAX_RENDER_BITMAP_PX = 2048
         private const val HEARTBEAT_INTERVAL_MS = 800L
 
-        internal fun clampZoom(value: Float): Float = value.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        /** `coerceIn` keeps NaN, which would crash the page badge, so non-finite values fall back to 1. */
+        internal fun clampZoom(value: Float): Float =
+            if (value.isFinite()) value.coerceIn(MIN_ZOOM, MAX_ZOOM) else 1f
 
         internal fun parseHeaders(raw: String?): Map<String, String>? {
             if (raw.isNullOrBlank()) return null

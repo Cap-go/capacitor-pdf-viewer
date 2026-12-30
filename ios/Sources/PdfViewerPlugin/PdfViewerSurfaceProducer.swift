@@ -120,7 +120,7 @@ public final class PdfViewerSurfaceProducer: NSObject, NativeSurfaceProducer {
     }
 
     static func clampZoom(_ value: CGFloat) -> CGFloat {
-        min(maxZoom, max(minZoom, value))
+        value.isFinite ? min(maxZoom, max(minZoom, value)) : 1.0
     }
 
     private func configureInitialState(config: NativeSurfaceConfig) {

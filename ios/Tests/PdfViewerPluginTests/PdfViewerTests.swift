@@ -114,6 +114,9 @@ class PdfViewerTests: XCTestCase {
         XCTAssertEqual(PdfViewerSurfaceProducer.clampZoom(0.1), 0.5, accuracy: 0.0001)
         XCTAssertEqual(PdfViewerSurfaceProducer.clampZoom(10.0), 6.0, accuracy: 0.0001)
         XCTAssertEqual(PdfViewerSurfaceProducer.clampZoom(2.5), 2.5, accuracy: 0.0001)
+        for value in [CGFloat.nan, .infinity, -.infinity] {
+            XCTAssertEqual(PdfViewerSurfaceProducer.clampZoom(value), 1.0)
+        }
 
         let headers = PdfViewerSurfaceProducer.parseHeaders("{\"Authorization\":\"Bearer abc\"}")
         XCTAssertEqual(headers?["Authorization"], "Bearer abc")
