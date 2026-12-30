@@ -405,7 +405,7 @@ describe('PdfViewerWeb', () => {
     await expect(viewer.setBackgroundColor({ color: 'nope' })).rejects.toThrow(/Invalid color/i);
   });
 
-  it('does not paint inline host #111 when backgroundColor is omitted', async () => {
+  it('keeps the default frame color and leaves the inline host unpainted when backgroundColor is omitted', async () => {
     const host = document.createElement('div');
     host.id = 'inline-host-test';
     document.body.appendChild(host);
@@ -416,11 +416,10 @@ describe('PdfViewerWeb', () => {
       elementId: 'inline-host-test',
     });
     const frame = document.querySelector('iframe[title="PDF Viewer"]') as HTMLIFrameElement;
-    expect(frame.style.background).not.toBe('#111');
-    expect(host.style.background).not.toBe('#111');
-    expect(frame.style.background).toBe('');
+    expect(frame.style.background).toBe('#111');
     expect(host.style.background).toBe('');
   });
+
   it('reads back the applied color as #aarrggbb and the fullscreen default otherwise', async () => {
     await viewer.open({
       source: SAMPLE_PDF_BASE64,
@@ -458,7 +457,7 @@ describe('PdfViewerWeb', () => {
       elementId: 'inline-host-restore',
     });
     expect(host.style.background).toBe('rgb(1, 2, 3)');
-    await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#00000000' });
+    await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#ff111111' });
   });
 
   it('leaves an app background set before any plugin write untouched on close', async () => {

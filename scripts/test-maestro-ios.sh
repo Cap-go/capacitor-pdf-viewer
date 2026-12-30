@@ -31,7 +31,12 @@ if [[ "$USE_LOG_E2E" != "1" ]] && ! command -v maestro >/dev/null 2>&1; then
   exit 1
 fi
 
-SIMULATOR_ID="${CAPGO_MAESTRO_IOS_SIMULATOR_ID:-$("$ROOT_DIR/scripts/maestro/select-ios-simulator.sh")}"
+# The run uninstalls the example app, so the target must be chosen explicitly.
+SIMULATOR_ID="${CAPGO_MAESTRO_IOS_SIMULATOR_ID:-}"
+if [[ -z "$SIMULATOR_ID" ]]; then
+  echo "Set CAPGO_MAESTRO_IOS_SIMULATOR_ID to a disposable simulator (scripts/maestro/select-ios-simulator.sh suggests one)." >&2
+  exit 1
+fi
 DERIVED_DATA_PATH="${CAPGO_MAESTRO_IOS_DERIVED_DATA_PATH:-${RUNNER_TEMP:-/tmp}/maestro-pdf-viewer-derived}"
 
 if [[ -n "${CAPGO_MAESTRO_IOS_APP_PATH:-}" ]]; then
@@ -51,7 +56,7 @@ if [[ "$SKIP_BUILD" != "1" ]]; then
     if [[ ! -d ios ]]; then
       bunx cap add ios
     fi
-    bunx cap sync ios
+    CAPGO_MAESTRO_E2E=1 bunx cap sync ios
   )
   rm -rf "$DERIVED_DATA_PATH"
   xcodebuild \

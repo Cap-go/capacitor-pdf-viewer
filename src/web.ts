@@ -11,8 +11,6 @@ import type {
   PdfViewerPlugin,
   PluginVersionResult,
   SetBackgroundColorOptions,
-  E2eHarnessState,
-  SetE2eHarnessLabelOptions,
   SetZoomOptions,
   ViewerBackgroundColorResult,
 } from './definitions';
@@ -45,8 +43,8 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
   private pendingExit: Promise<void> | null = null;
   /** Normalized `#aarrggbb` of the color this plugin applied to the open viewer, or null when none was set. */
   private viewerColorArgb: string | null = null;
-  /** What the viewer shows when no color was applied: the overlay default in fullscreen, transparent inline. */
-  private defaultViewerColorArgb = TRANSPARENT_ARGB;
+  /** What the viewer shows when no color was applied: the overlay default in fullscreen, the frame default inline. */
+  private defaultViewerColorArgb = INLINE_DEFAULT_ARGB;
   /** Inline host element of the open viewer, or null in overlay mode. */
   private inlineHost: HTMLElement | null = null;
   /**
@@ -128,10 +126,8 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
         border: '0',
         width: '100%',
         height: '100%',
+        background: parsedBackground ?? DEFAULT_FRAME_BACKGROUND,
       });
-      if (parsedBackground) {
-        frame.style.background = parsedBackground;
-      }
       const parsedArgb = normalizeArgbHex(options.backgroundColor);
 
       let host: HTMLElement;
@@ -193,7 +189,7 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
       this.host = host;
       this.overlay = mode === 'inline' ? null : host;
       this.viewerColorArgb = parsedArgb;
-      this.defaultViewerColorArgb = mode === 'inline' ? TRANSPARENT_ARGB : OVERLAY_DEFAULT_ARGB;
+      this.defaultViewerColorArgb = mode === 'inline' ? INLINE_DEFAULT_ARGB : OVERLAY_DEFAULT_ARGB;
       this.frame = frame;
       this.pageCount = 1;
       const result = { pageCount: this.pageCount, page: this.page };
@@ -286,18 +282,6 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     }
     // Browsers serialize style colors as rgb()/rgba(), so report the color we stored instead of parsing it back.
     return { color: this.viewerColorArgb ?? this.defaultViewerColorArgb };
-  }
-
-  async setE2eHarnessLabel(_options: SetE2eHarnessLabelOptions): Promise<void> {
-    void _options;
-  }
-
-  async setE2eHarnessState(_options: E2eHarnessState): Promise<void> {
-    void _options;
-  }
-
-  async getE2eHarnessState(): Promise<E2eHarnessState> {
-    return { autoPassComplete: false };
   }
 
   async getPageCount(): Promise<PdfPageCountResult> {
@@ -395,7 +379,7 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     this.inlineHostRestore = null;
     this.inlineHost = null;
     this.viewerColorArgb = null;
-    this.defaultViewerColorArgb = TRANSPARENT_ARGB;
+    this.defaultViewerColorArgb = INLINE_DEFAULT_ARGB;
 
     if (overlay) {
       if (animate) {
@@ -449,7 +433,10 @@ function makeBackgroundInert(overlay: HTMLElement): () => void {
 }
 
 const OVERLAY_CLASS = 'capgo-pdf-viewer-overlay';
-const TRANSPARENT_ARGB = '#00000000';
+/** Frame background when no `backgroundColor` is set. */
+const DEFAULT_FRAME_BACKGROUND = '#111';
+/** `DEFAULT_FRAME_BACKGROUND` as `#aarrggbb`. */
+const INLINE_DEFAULT_ARGB = '#ff111111';
 /** `rgba(0, 0, 0, 0.92)` from the overlay CSS, as `#aarrggbb`. */
 const OVERLAY_DEFAULT_ARGB = '#eb000000';
 const OVERLAY_STYLE_ID = 'capgo-pdf-viewer-overlay-styles';

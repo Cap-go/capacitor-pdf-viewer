@@ -27,7 +27,7 @@ await PdfViewer.open({
 await PdfViewer.setBackgroundColor({ color: '#0f172a' });
 ```
 
-In `underWebView` / `toBack` mode, the native stack stays transparent when you omit `backgroundColor`. Android and iOS both use a clear canvas shell so your HTML chrome controls the visible backdrop.
+Omitting `backgroundColor` keeps each platform's existing default, including in `underWebView` / `toBack` mode (black on Android, clear on iOS).
 
 ## Built and maintained with AI
 
@@ -43,6 +43,7 @@ We build, improve and fix our plugins with heavy use of AI, so issues usually ge
 
 ## Features
 
+- **Foldable ready**: tested on iPhone Duo and Pixel 9 Pro Fold. See [Foldables, tablets and split screen](#foldables-tablets-and-split-screen).
 - Open PDFs from a device path, `file://` URL, HTTPS URL, or base64 (including `data:` URIs)
 - Optional `headers` when downloading remote URLs (auth tokens, cookies)
 - Password support for encrypted PDFs on iOS and Android
@@ -102,6 +103,13 @@ npx cap sync
 Capacitor 9 needs Node.js 24+, iOS 16+ (Xcode 27) and Android minSdk 26 / compileSdk 37. Follow the official [Capacitor 9 update guide](https://capacitorjs.com/docs/updating/9-0) for the app side changes.
 
 No plugin API was removed: the JavaScript API of v9 is the same as v8.
+
+## Foldables, tablets and split screen
+
+The viewer keeps its layout, current page and zoom when the device folds, unfolds or the window resizes. For an edge-to-edge page, add `viewport-fit=cover` to your viewport meta tag and keep your own controls clear of the screen edges with `env(safe-area-inset-*)` padding.
+
+- **iPhone Duo**: tested on the iPhone Duo simulator (iOS 27.2) on the folded cover screen, the unfolded inner screen, and through a live fold and unfold. Inline viewers re-measure their element 120 ms and 450 ms after a resize; if your page keeps moving that element after that, or reflows it later, close and reopen the inline viewer once the layout settles.
+- **Android foldables**: tested on a Pixel 9 Pro Fold emulator (Android 16) folded, unfolded and through a live fold. With `orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|navigation|density` in `android:configChanges` (the fold-related entries of the current Capacitor app template, which also lists `locale|uiMode`; only add `uiMode` if your app handles theme changes itself, and check projects created from older templates for missing entries) on your activity, the viewer stays open and the current page is kept. If your activity is recreated instead, open the viewer again. Inline viewers re-measure their element after the window settles, polling up to 30 times; this needs the page's layout viewport to match the WebView width (`<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`), so a fixed wide viewport such as 1024 CSS px is not followed. If a transition outlasts that polling, or your page reflows the element later (for example after an async layout change), close and reopen the inline viewer, since `updateLayout` only applies to `underWebView` / `toBack`.
 
 ## Install
 
@@ -301,9 +309,6 @@ This plugin is a focused, lightweight package. If you need a broader native feat
 * [`setZoom(...)`](#setzoom)
 * [`setBackgroundColor(...)`](#setbackgroundcolor)
 * [`getViewerBackgroundColor()`](#getviewerbackgroundcolor)
-* [`setE2eHarnessLabel(...)`](#sete2eharnesslabel)
-* [`setE2eHarnessState(...)`](#sete2eharnessstate)
-* [`getE2eHarnessState()`](#gete2eharnessstate)
 * [`getPageCount()`](#getpagecount)
 * [`getCurrentPage()`](#getcurrentpage)
 * [`hide()`](#hide)
@@ -437,7 +442,7 @@ Set the viewer background color while a PDF is open.
 | ------------- | ------------------------------------------------------------------------------- |
 | **`options`** | <code><a href="#setbackgroundcoloroptions">SetBackgroundColorOptions</a></code> |
 
-**Since:** 8.0.0
+**Since:** 9.1.0
 
 --------------------
 
@@ -448,60 +453,14 @@ Set the viewer background color while a PDF is open.
 getViewerBackgroundColor() => Promise<ViewerBackgroundColorResult>
 ```
 
-Read the rendered viewer background while a PDF is open (example app E2E harness).
+Read the viewer background color while a PDF is open.
+
+Native platforms report the color of the PDF canvas. Web reports the color configured through this plugin, or
+the viewer default when none was set; it does not inspect styles your app applies to the inline host.
 
 **Returns:** <code>Promise&lt;<a href="#viewerbackgroundcolorresult">ViewerBackgroundColorResult</a>&gt;</code>
 
-**Since:** 8.0.0
-
---------------------
-
-
-### setE2eHarnessLabel(...)
-
-```typescript
-setE2eHarnessLabel(options: SetE2eHarnessLabelOptions) => Promise<void>
-```
-
-Mirror E2E status text to a native on-screen label (example app Maestro harness).
-
-| Param         | Type                                                                            |
-| ------------- | ------------------------------------------------------------------------------- |
-| **`options`** | <code><a href="#sete2eharnesslabeloptions">SetE2eHarnessLabelOptions</a></code> |
-
-**Since:** 8.0.0
-
---------------------
-
-
-### setE2eHarnessState(...)
-
-```typescript
-setE2eHarnessState(options: E2eHarnessState) => Promise<void>
-```
-
-Persist Maestro harness state for the example app (SharedPreferences / UserDefaults).
-
-| Param         | Type                                                        |
-| ------------- | ----------------------------------------------------------- |
-| **`options`** | <code><a href="#e2eharnessstate">E2eHarnessState</a></code> |
-
-**Since:** 8.0.0
-
---------------------
-
-
-### getE2eHarnessState()
-
-```typescript
-getE2eHarnessState() => Promise<E2eHarnessState>
-```
-
-Read Maestro harness state for the example app.
-
-**Returns:** <code>Promise&lt;<a href="#e2eharnessstate">E2eHarnessState</a>&gt;</code>
-
-**Since:** 8.0.0
+**Since:** 9.1.0
 
 --------------------
 
@@ -757,7 +716,7 @@ Options for {@link PdfViewerPlugin.open}.
 | **`elementId`**       | <code>string</code>                                             | DOM element id used when `mode` is `inline`. Native code measures this element and places the viewer over it. On iOS and Android the viewer measures the element again and follows it when the WebView is resized (rotation, folding or unfolding a foldable, multi-window resize). It does not follow page scrolling.                                                                                                                                                                                                                                                                                                                                                                                                                      |                           | 8.0.0 |
 | **`page`**            | <code>number</code>                                             | Initial page, 1-based.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |                           | 8.0.0 |
 | **`scrollMode`**      | <code><a href="#pdfscrollmode">PdfScrollMode</a></code>         | Scroll behavior inside the viewer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | <code>'continuous'</code> | 8.0.0 |
-| **`backgroundColor`** | <code>string</code>                                             | Background color for the area around and between PDF pages (`#RRGGBB` or `#AARRGGBB`). When omitted or invalid, Android uses black (a transparent canvas in `underWebView` mode or when `toBack` is true) and iOS uses `systemBackground` (clear in `underWebView`). On web this colors the viewer host around the embedded browser PDF frame.                                                                                                                                                                                                                                                                                                                                                                                              |                           | 8.0.0 |
+| **`backgroundColor`** | <code>string</code>                                             | Background color for the area around and between PDF pages (`#RRGGBB` or `#AARRGGBB`). When omitted or invalid, Android uses black and iOS uses `systemBackground` (clear in `underWebView`). On web this colors the viewer host and the embedded browser PDF frame, which keep their default colors when omitted.                                                                                                                                                                                                                                                                                                                                                                                                                          |                           | 9.1.0 |
 
 
 #### PdfLayoutOptions
@@ -804,27 +763,9 @@ Options for {@link PdfViewerPlugin.setBackgroundColor}.
 
 Result from {@link PdfViewerPlugin.getViewerBackgroundColor}.
 
-| Prop        | Type                | Description                                                         |
-| ----------- | ------------------- | ------------------------------------------------------------------- |
-| **`color`** | <code>string</code> | Active viewer background as `#AARRGGBB` (native canvas / PDF view). |
-
-
-#### SetE2eHarnessLabelOptions
-
-Options for {@link PdfViewerPlugin.setE2eHarnessLabel} (example app Maestro harness).
-
-| Prop       | Type                | Description                                                            |
-| ---------- | ------------------- | ---------------------------------------------------------------------- |
-| **`text`** | <code>string</code> | Label mirrored to a native on-screen view for Maestro `assertVisible`. |
-
-
-#### E2eHarnessState
-
-Example app Maestro harness persistence across process restarts.
-
-| Prop                   | Type                 | Description                                                              |
-| ---------------------- | -------------------- | ------------------------------------------------------------------------ |
-| **`autoPassComplete`** | <code>boolean</code> | When true, the bundled auto E2E sequence already passed in this install. |
+| Prop        | Type                | Description                              |
+| ----------- | ------------------- | ---------------------------------------- |
+| **`color`** | <code>string</code> | Active viewer background as `#AARRGGBB`. |
 
 
 #### PdfPageCountResult

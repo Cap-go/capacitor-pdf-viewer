@@ -18,8 +18,7 @@ let package = Package(
             dependencies: [
                 .product(name: "Capacitor", package: "capacitor")
             ],
-            path: "ios/Sources/PdfViewerPlugin",
-            resources: [.copy("PrivacyInfo.xcprivacy")]),
+            path: "ios/Sources/PdfViewerPlugin"),
         .testTarget(
             name: "PdfViewerPluginTests",
             dependencies: ["PdfViewerPlugin"],

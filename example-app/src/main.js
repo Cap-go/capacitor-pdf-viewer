@@ -58,31 +58,12 @@ const invalidateCustomUiOpen = () => {
 const e2eStatus = document.getElementById('e2e-status');
 const e2eNativeBg = document.getElementById('e2e-native-bg');
 
-const mirrorE2eHarness = async (text) => {
-  if (!Capacitor.isNativePlatform()) {
-    return;
-  }
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    try {
-      await PdfViewer.setE2eHarnessLabel({ text });
-      return;
-    } catch (error) {
-      if (attempt === 7) {
-        console.warn('setE2eHarnessLabel failed', error);
-        return;
-      }
-      await new Promise((resolve) => window.setTimeout(resolve, 250));
-    }
-  }
-};
-
 const setE2eStatus = async (text) => {
   if (e2eStatus) {
     e2eStatus.textContent = text;
   }
   log('e2e', text);
   console.info(`CAPGO_E2E ${text}`);
-  await mirrorE2eHarness(text);
 };
 
 const setE2eNativeBgLabel = (hex) => {
@@ -91,7 +72,6 @@ const setE2eNativeBgLabel = (hex) => {
     e2eNativeBg.textContent = label;
   }
   console.info(`CAPGO_E2E ${label}`);
-  void mirrorE2eHarness(label);
 };
 
 const log = (label, value) => {
@@ -430,7 +410,6 @@ const runMaestroAutoE2e = async () => {
       return;
     }
   }
-  await PdfViewer.setE2eHarnessState({ autoPassComplete: true });
   await setE2eStatus('E2E: auto pass complete');
 };
 
@@ -645,9 +624,6 @@ document.getElementById('custom-close').addEventListener('click', async () => {
 
 if (Capacitor.isNativePlatform()) {
   void bundledSample().catch(() => {});
-  void (async () => {
-    await mirrorE2eHarness('E2E: idle');
-  })();
 }
 
 if (import.meta.env.VITE_MAESTRO_AUTO_E2E === '1' && Capacitor.isNativePlatform()) {

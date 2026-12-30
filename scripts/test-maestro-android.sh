@@ -36,10 +36,11 @@ if [[ "$USE_LOGCAT_E2E" != "1" ]] && ! command -v maestro >/dev/null 2>&1; then
   exit 1
 fi
 
-DEVICE_ID="${CAPGO_MAESTRO_ANDROID_DEVICE_ID:-$(adb devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')}"
+# The run clears the example app's state, so the target must be chosen explicitly.
+DEVICE_ID="${CAPGO_MAESTRO_ANDROID_DEVICE_ID:-}"
 
 if [[ -z "$DEVICE_ID" ]]; then
-  echo "No Android device is available for Maestro." >&2
+  echo "Set CAPGO_MAESTRO_ANDROID_DEVICE_ID to a disposable device or emulator (see adb devices)." >&2
   exit 1
 fi
 
@@ -77,7 +78,7 @@ if [[ "$SKIP_BUILD" != "1" ]]; then
     if [[ ! -d android ]]; then
       bunx cap add android
     fi
-    bunx cap sync android
+    CAPGO_MAESTRO_E2E=1 bunx cap sync android
     cd android
     ./gradlew assembleDebug
   )
@@ -90,9 +91,28 @@ fi
 
 wait_for_device
 
-adb -s "$DEVICE_ID" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
-adb -s "$DEVICE_ID" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
-adb -s "$DEVICE_ID" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+ANIMATION_SETTINGS=(window_animation_scale transition_animation_scale animator_duration_scale)
+ANIMATION_VALUES=()
+for setting in "${ANIMATION_SETTINGS[@]}"; do
+  ANIMATION_VALUES+=("$(adb -s "$DEVICE_ID" shell settings get global "$setting" 2>/dev/null | tr -d '\r' || true)")
+done
+
+restore_animations() {
+  local i value
+  for i in "${!ANIMATION_SETTINGS[@]}"; do
+    value="${ANIMATION_VALUES[$i]}"
+    if [[ -z "$value" || "$value" == "null" ]]; then
+      adb -s "$DEVICE_ID" shell settings delete global "${ANIMATION_SETTINGS[$i]}" >/dev/null 2>&1 || true
+    else
+      adb -s "$DEVICE_ID" shell settings put global "${ANIMATION_SETTINGS[$i]}" "$value" >/dev/null 2>&1 || true
+    fi
+  done
+}
+trap restore_animations EXIT
+
+for setting in "${ANIMATION_SETTINGS[@]}"; do
+  adb -s "$DEVICE_ID" shell settings put global "$setting" 0 >/dev/null 2>&1 || true
+done
 adb -s "$DEVICE_ID" install -r "$APK_PATH"
 adb -s "$DEVICE_ID" shell am force-stop "$APP_ID" >/dev/null 2>&1 || true
 

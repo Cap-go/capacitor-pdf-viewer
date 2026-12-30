@@ -93,11 +93,8 @@ import UIKit
         var blue: CGFloat = 0
         var alpha: CGFloat = 0
         color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-        let a = Int((alpha * 255).rounded()) & 0xff
-        let r = Int((red * 255).rounded()) & 0xff
-        let g = Int((green * 255).rounded()) & 0xff
-        let b = Int((blue * 255).rounded()) & 0xff
-        return String(format: "#%02x%02x%02x%02x", a, r, g, b)
+        let components = [alpha, red, green, blue].map { Int(($0 * 255).rounded()) & 0xff }
+        return "#" + components.map { String(format: "%02x", $0) }.joined()
     }
 
     public static func loadDocument(
