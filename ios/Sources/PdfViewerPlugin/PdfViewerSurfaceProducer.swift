@@ -36,7 +36,8 @@ public final class PdfViewerSurfaceProducer: NSObject, NativeSurfaceProducer {
     private var zoom: CGFloat = 1.0
     private var panOffset = CGPoint.zero
     private var statusMessage = "No PDF loaded"
-    private var loadGeneration = 0
+    /// The latest load while it is running. `document` is then still the document it replaces, if any.
+    private var activeLoad: PdfLoadCancellation?
     private var latestFrame: CVPixelBuffer?
 
     private var activeFingers = Set<UInt8>()
@@ -69,7 +70,8 @@ public final class PdfViewerSurfaceProducer: NSObject, NativeSurfaceProducer {
         // the heartbeat timer scheduled if the producer were gone before this runs.
         DispatchQueue.main.async {
             self.sink = nil
-            self.loadGeneration += 1
+            self.activeLoad?.cancel()
+            self.activeLoad = nil
             self.heartbeatTimer?.invalidate()
             self.heartbeatTimer = nil
             self.latestFrame = nil
@@ -142,31 +144,33 @@ public final class PdfViewerSurfaceProducer: NSObject, NativeSurfaceProducer {
         guard let source = options["source"], !source.isEmpty else { return }
         let sourceType = PdfViewer.inferSourceType(source: source, sourceType: options["sourceType"])
         let headers = Self.parseHeaders(options["headers"])
-        let password = options["password"]
         let requestedPage = options["page"].flatMap(Int.init) ?? 1
         let requestedZoom = (options["zoom"] ?? options["scale"]).flatMap(Double.init)
 
-        loadGeneration += 1
-        let generation = loadGeneration
+        activeLoad?.cancel()
+        let load = PdfLoadCancellation()
+        activeLoad = load
         statusMessage = "Loading PDF…"
         draw()
-
         loadQueue.async { [weak self] in
             do {
                 let loaded = try PdfViewer.loadDocument(
                     source: source,
                     sourceType: sourceType,
                     headers: headers,
-                    password: password
+                    password: options["password"],
+                    cancellation: load
                 )
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, generation == self.loadGeneration else { return }
+                    guard let self, self.activeLoad === load else { return }
+                    self.activeLoad = nil
                     self.applyLoadedDocument(loaded, page: requestedPage, zoom: requestedZoom)
                 }
             } catch {
                 let message = error.localizedDescription
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, generation == self.loadGeneration else { return }
+                    guard let self, self.activeLoad === load else { return }
+                    self.activeLoad = nil
                     self.document = nil
                     self.currentPageIndex = 0
                     self.statusMessage = message
@@ -338,6 +342,8 @@ private extension PdfViewerSurfaceProducer {
                 "pageCount": document?.pageCount ?? 0,
                 "zoom": Double(zoom),
                 "loaded": document != nil,
+                "loading": activeLoad != nil,
+                "ready": document != nil && activeLoad == nil,
                 "status": statusMessage
             ]
         case "redraw":

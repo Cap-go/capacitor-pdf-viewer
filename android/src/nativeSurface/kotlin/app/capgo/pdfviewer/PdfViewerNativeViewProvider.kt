@@ -7,56 +7,53 @@ import android.view.View
 import app.capgo.nativesurface.core.NativeViewProvider
 import io.legere.pdfiumandroid.PdfDocument
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Mode B NativeViewProvider (`pdf-viewer-view`) hosting a real [PdfViewerView]
  * via `@capgo/capacitor-native-surface`.
  */
-class PdfViewerNativeViewProvider private constructor() : NativeViewProvider {
+class PdfViewerNativeViewProvider internal constructor(private val opener: PdfOpener) : NativeViewProvider {
     companion object {
         @JvmStatic
-        val shared = PdfViewerNativeViewProvider()
+        val shared = PdfViewerNativeViewProvider(PdfOpener.default)
     }
 
     override val viewType: String = "pdf-viewer-view"
 
-    private class ActiveEntry(
-        val view: PdfViewerView,
-        val generation: AtomicLong = AtomicLong(0),
-        @Volatile var document: PdfDocument? = null,
-    )
+    /** A mounted view and its single load. Only touched on the main thread, except for the load itself. */
+    private class ActiveEntry(val view: PdfViewerView) {
+        val load = PdfLoadCancellation()
+        var document: PdfDocument? = null
+
+        fun dispose() {
+            load.cancel()
+            view.release()
+            closeQuietly(document)
+            document = null
+        }
+    }
 
     private val activeEntries = ConcurrentHashMap<String, ActiveEntry>()
 
     override fun createView(context: Context, surfaceId: String, options: Map<String, String>): View {
         val pdfView = PdfViewerView(context).apply { maxZoom = PdfViewerSurfaceProducer.MAX_ZOOM }
         val entry = ActiveEntry(pdfView)
-        activeEntries.put(surfaceId, entry)?.let { previous ->
-            previous.generation.incrementAndGet()
-            previous.view.release()
-            previous.document?.close()
-            previous.document = null
-        }
+        activeEntries.put(surfaceId, entry)?.dispose()
 
         val source = options["source"]
         if (!source.isNullOrBlank()) {
-            loadIntoEntry(context.applicationContext, surfaceId, entry, options)
+            loadIntoEntry(context.applicationContext, entry, source, options)
         }
         return pdfView
     }
 
     override fun destroyView(surfaceId: String, view: View) {
-        val entry = activeEntries.remove(surfaceId)
-        if (entry != null) {
-            entry.generation.incrementAndGet()
-            entry.view.release()
-            try {
-                entry.document?.close()
-            } catch (_: Throwable) {
-            }
-            entry.document = null
+        val entry = activeEntries[surfaceId]
+        if (entry != null && entry.view === view) {
+            activeEntries.remove(surfaceId, entry)
+            entry.dispose()
         } else if (view is PdfViewerView) {
+            // Already replaced by a remount of the same surfaceId, which must stay alive.
             view.release()
         }
     }
@@ -65,37 +62,29 @@ class PdfViewerNativeViewProvider private constructor() : NativeViewProvider {
 
     private fun loadIntoEntry(
         appContext: Context,
-        surfaceId: String,
         entry: ActiveEntry,
+        source: String,
         options: Map<String, String>,
     ) {
-        val source = options["source"] ?: return
         val sourceType = PdfViewerHelpers.inferSourceType(source, options["sourceType"])
         val headers = PdfViewerSurfaceProducer.parseHeaders(options["headers"])
         val password = options["password"]
         val continuous = (options["scrollMode"] ?: "continuous") != "single"
         val initialPage = options["page"]?.toIntOrNull() ?: 1
         val initialZoom = (options["zoom"] ?: options["scale"])?.toFloatOrNull()
-        val generation = entry.generation.incrementAndGet()
 
         Thread({
             try {
-                val loader = PdfViewer(appContext)
-                val opened = loader.openDocument(source, sourceType, headers, password)
+                val opened = opener.open(appContext, source, sourceType, headers, password, entry.load)
                 Handler(Looper.getMainLooper()).post {
-                    if (activeEntries[surfaceId] !== entry || entry.generation.get() != generation) {
-                        opened.close()
+                    if (entry.load.isCancelled) {
+                        closeQuietly(opened)
                         return@post
                     }
-                    val previous = entry.document
                     entry.document = opened
                     entry.view.bind(opened, continuous, initialPage)
                     if (initialZoom != null && initialZoom.isFinite() && initialZoom > 0f) {
                         entry.view.setZoom(initialZoom)
-                    }
-                    try {
-                        previous?.close()
-                    } catch (_: Throwable) {
                     }
                 }
             } catch (_: Throwable) {
@@ -105,5 +94,12 @@ class PdfViewerNativeViewProvider private constructor() : NativeViewProvider {
             isDaemon = true
             start()
         }
+    }
+}
+
+private fun closeQuietly(document: PdfDocument?) {
+    try {
+        document?.close()
+    } catch (_: Throwable) {
     }
 }

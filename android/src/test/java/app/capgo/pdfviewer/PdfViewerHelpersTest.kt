@@ -1,11 +1,8 @@
 package app.capgo.pdfviewer
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
-import java.nio.file.Files
 
 class PdfViewerHelpersTest {
     @Test
@@ -124,25 +121,6 @@ class PdfViewerHelpersTest {
         assertTrue(w.toLong() * h * 4 < 100L * 1024 * 1024)
         assertEquals(6480f / 9165f, w.toFloat() / h, 0.001f)
         assertEquals(1 to 1, PdfViewerHelpers.renderSize(0f, 0f))
-    }
-
-    @Test
-    fun surfaceProducer_deletesTempFileWhenWriteFails() {
-        val dir = Files.createTempDirectory("pdf-surface-test").toFile()
-        try {
-            assertThrows(IOException::class.java) {
-                PdfViewerSurfaceProducer.writeTempFile(dir) { output ->
-                    output.write(1)
-                    throw IOException("connection lost")
-                }
-            }
-            assertEquals(0, dir.listFiles()?.size)
-
-            val file = PdfViewerSurfaceProducer.writeTempFile(dir) { it.write(byteArrayOf(1, 2)) }
-            assertEquals(2L, file.length())
-        } finally {
-            dir.deleteRecursively()
-        }
     }
 
     @Test

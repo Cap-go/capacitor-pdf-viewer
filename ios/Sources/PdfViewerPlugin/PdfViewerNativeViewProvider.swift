@@ -17,9 +17,9 @@ public final class PdfViewerNativeViewProvider: NativeViewProvider {
 
     public let viewType = "pdf-viewer-view"
     @MainActor private var activeViews: [String: PDFView] = [:]
-    @MainActor private(set) var loadGenerations: [String: Int] = [:]
-    /// Never reset, so a load started for a destroyed view cannot match a remount of the same `surfaceId`.
-    @MainActor private var lastGeneration = 0
+    /// Loads still running, compared by identity so a load started for a destroyed view cannot match a remount
+    /// of the same `surfaceId`.
+    @MainActor private(set) var activeLoads: [String: PdfLoadCancellation] = [:]
     /// Concurrent so a slow download for one surface does not hold back the others.
     private let loadQueue = DispatchQueue(
         label: "capgo.pdfviewer.nativeview.load",
@@ -41,7 +41,7 @@ public final class PdfViewerNativeViewProvider: NativeViewProvider {
         pdfView.backgroundColor = .systemBackground
 
         activeViews[surfaceId] = pdfView
-        loadGenerations.removeValue(forKey: surfaceId)
+        activeLoads.removeValue(forKey: surfaceId)?.cancel()
         if let source = options["source"], !source.isEmpty {
             load(surfaceId: surfaceId, options: options)
         }
@@ -51,7 +51,7 @@ public final class PdfViewerNativeViewProvider: NativeViewProvider {
     @MainActor
     public func destroyView(surfaceId: String, view: UIView) {
         if activeViews[surfaceId] === view {
-            loadGenerations.removeValue(forKey: surfaceId)
+            activeLoads.removeValue(forKey: surfaceId)?.cancel()
             activeViews.removeValue(forKey: surfaceId)
         }
         if let pdfView = view as? PDFView {
@@ -73,25 +73,25 @@ public final class PdfViewerNativeViewProvider: NativeViewProvider {
         let requestedPage = options["page"].flatMap(Int.init) ?? 1
         let requestedZoom = (options["zoom"] ?? options["scale"]).flatMap(Double.init)
 
-        lastGeneration += 1
-        let nextGeneration = lastGeneration
-        loadGenerations[surfaceId] = nextGeneration
+        let load = PdfLoadCancellation()
+        activeLoads.updateValue(load, forKey: surfaceId)?.cancel()
 
         loadQueue.async { [weak self] in
-            guard let document = try? PdfViewer.loadDocument(
+            let loaded = try? PdfViewer.loadDocument(
                 source: source,
                 sourceType: sourceType,
                 headers: headers,
-                password: password
-            ) else {
-                return
-            }
+                password: password,
+                cancellation: load
+            )
             Task { @MainActor [weak self] in
                 guard let self,
-                      self.loadGenerations[surfaceId] == nextGeneration,
+                      self.activeLoads[surfaceId] === load,
                       let pdfView = self.activeViews[surfaceId] else {
                     return
                 }
+                self.activeLoads.removeValue(forKey: surfaceId)
+                guard let document = loaded else { return }
                 pdfView.document = document
                 let index = PdfViewer.pageIndex(fromOneBased: requestedPage, pageCount: document.pageCount)
                 if let target = document.page(at: index) {

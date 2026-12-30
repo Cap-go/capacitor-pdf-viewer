@@ -80,24 +80,27 @@ class PdfViewerTests: XCTestCase {
     }
 
     @MainActor
-    func testNativeViewLoadGenerationIsNotReusedAfterRemount() {
+    func testNativeViewRemountCancelsTheOldLoadAndKeepsTheNewView() {
         #if canImport(CapgoNativeSurfaceCore) || canImport(CapgoCapacitorNativeSurface)
         let provider = PdfViewerNativeViewProvider.shared
         let options = ["source": "/missing.pdf", "sourceType": "path"]
         let surfaceId = "remount-test"
 
         let firstView = provider.createView(surfaceId: surfaceId, options: options)
-        let firstGeneration = provider.loadGenerations[surfaceId]
-        XCTAssertNotNil(firstGeneration)
+        let firstLoad = provider.activeLoads[surfaceId]
+        XCTAssertEqual(firstLoad?.isCancelled, false)
         provider.destroyView(surfaceId: surfaceId, view: firstView)
-        XCTAssertNil(provider.loadGenerations[surfaceId])
+        XCTAssertNil(provider.activeLoads[surfaceId])
+        XCTAssertEqual(firstLoad?.isCancelled, true)
 
         let secondView = provider.createView(surfaceId: surfaceId, options: options)
-        XCTAssertNotEqual(provider.loadGenerations[surfaceId], firstGeneration)
+        let secondLoad = provider.activeLoads[surfaceId]
+        XCTAssertFalse(secondLoad === firstLoad)
 
         // Destroying the old view again must not detach its replacement.
         provider.destroyView(surfaceId: surfaceId, view: firstView)
         XCTAssertTrue(provider.pdfView(for: surfaceId) === secondView)
+        XCTAssertEqual(secondLoad?.isCancelled, false)
         provider.destroyView(surfaceId: surfaceId, view: secondView)
         XCTAssertNil(provider.pdfView(for: surfaceId))
         #endif
@@ -124,4 +127,68 @@ class PdfViewerTests: XCTestCase {
         XCTAssertEqual(missingSource?["ok"] as? Bool, false)
         #endif
     }
+
+    @MainActor
+    func testSurfaceProducerIsNotReadyWhileAReplacementLoads() throws {
+        #if canImport(CapgoNativeSurfaceCore) || canImport(CapgoCapacitorNativeSurface)
+        HangingURLProtocol.reset()
+        URLProtocol.registerClass(HangingURLProtocol.self)
+        defer { URLProtocol.unregisterClass(HangingURLProtocol.self) }
+
+        let producer = PdfViewerSurfaceProducer()
+        func state(_ key: String) -> Bool? {
+            producer.handleCommand("getState", payload: [:])?[key] as? Bool
+        }
+        XCTAssertEqual(state("ready"), false)
+        XCTAssertEqual(state("loading"), false)
+
+        let bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let pdf = UIGraphicsPDFRenderer(bounds: bounds).pdfData { $0.beginPage() }
+        _ = producer.handleCommand("load", payload: ["source": pdf.base64EncodedString(), "sourceType": "base64"])
+        XCTAssertEqual(state("ready"), false)
+        XCTAssertEqual(state("loading"), true)
+        wait(for: [expectation(for: NSPredicate { _, _ in state("ready") == true }, evaluatedWith: nil)], timeout: 5)
+
+        // The first document stays on screen while its replacement downloads.
+        _ = producer.handleCommand("load", payload: ["source": "https://hanging.test/b.pdf"])
+        XCTAssertEqual(state("loaded"), true)
+        XCTAssertEqual(state("ready"), false)
+        XCTAssertEqual(state("loading"), true)
+
+        // Stopping aborts the download instead of waiting for it.
+        wait(for: [HangingURLProtocol.started], timeout: 5)
+        producer.stop()
+        wait(for: [HangingURLProtocol.stopped], timeout: 5)
+        XCTAssertEqual(state("ready"), false)
+        XCTAssertEqual(state("loading"), false)
+        #endif
+    }
+
+    func testCancelledLoadDoesNotStartADownload() {
+        let cancellation = PdfLoadCancellation()
+        cancellation.cancel()
+        XCTAssertThrowsError(try PdfViewer.loadDocument(
+            source: "https://hanging.test/a.pdf",
+            sourceType: "url",
+            headers: nil,
+            password: nil,
+            cancellation: cancellation
+        )) { XCTAssertTrue($0 is CancellationError) }
+    }
+}
+
+/// Accepts requests to `hanging.test` and never answers them.
+private final class HangingURLProtocol: URLProtocol {
+    static var started = XCTestExpectation(description: "download started")
+    static var stopped = XCTestExpectation(description: "download aborted")
+
+    static func reset() {
+        started = XCTestExpectation(description: "download started")
+        stopped = XCTestExpectation(description: "download aborted")
+    }
+
+    override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "hanging.test" }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { Self.started.fulfill() }
+    override func stopLoading() { Self.stopped.fulfill() }
 }

@@ -140,11 +140,13 @@ class PdfViewerView @JvmOverloads constructor(
         currentPage = PdfViewerHelpers.pageIndex(initialPage, pageCount)
         userScale = 1f
         scrollY = 0f
+        scroller.forceFinished(true)
+        // Drop the previous document's layout, so the first rebuildLayout() with a width scrolls to currentPage.
+        pageWidths = FloatArray(0)
+        pageHeights = FloatArray(0)
+        pageOffsets = FloatArray(0)
         readPageMetrics()
         rebuildLayout()
-        if (continuous) {
-            scrollY = pageOffsets.getOrElse(currentPage) { 0f }
-        }
         invalidate()
         emitPage()
     }
@@ -168,6 +170,10 @@ class PdfViewerView @JvmOverloads constructor(
     }
 
     fun currentZoom(): Float = userScale
+
+    internal fun contentScrollY(): Float = scrollY
+
+    internal fun isBound(): Boolean = document != null
 
     fun currentOneBasedPage(): Int = PdfViewerHelpers.oneBasedPage(currentPage, pageCount)
 
@@ -281,7 +287,12 @@ class PdfViewerView @JvmOverloads constructor(
             scroller.forceFinished(true)
             scrollY = PdfViewerHelpers.scrollForAnchor(pageOffsets, pageHeights, anchor.first, anchor.second)
         }
-        scrollY = scrollY.coerceIn(0f, maxScroll())
+        scrollY = if (hadLayout || !continuous) {
+            scrollY.coerceIn(0f, maxScroll())
+        } else {
+            // First layout of this document, which can come after bind() when the view had no size yet.
+            pageOffsets[currentPage]
+        }
         clearBitmaps()
         renderVisiblePages()
     }

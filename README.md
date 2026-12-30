@@ -297,12 +297,13 @@ const surface = new PdfViewerSurface(document.querySelector('canvas')!, {
 });
 await surface.start();
 
-// start() and load() return before the document is ready, and page commands do nothing until it is.
+// start() and load() return before the document is ready. Until then, page commands do nothing, or still
+// apply to the previous document when load() is replacing one.
 async function waitForDocument() {
   for (;;) {
     const { result } = await surface.sendCommand('getState');
-    if (result?.loaded) return;
-    if (result?.status !== 'Loading PDF…') throw new Error(String(result?.status ?? 'PDF surface is not running'));
+    if (result?.ready) return;
+    if (!result?.loading) throw new Error(String(result?.status ?? 'PDF surface is not running'));
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
@@ -311,7 +312,8 @@ await waitForDocument();
 await surface.nextPage();
 await surface.setZoom(1.5);
 
-// Call this when the view goes away. It cancels a document that is still loading.
+// Call this when the view goes away. It cancels a download that is still in flight, and discards the result of
+// any other load that finishes later. Replacing a document with load() does the same for the previous load.
 async function onDestroy() {
   await surface.stop();
 }
@@ -851,7 +853,7 @@ When omitted, the plugin infers the type from the string shape.
 
 Construct a type with a set of properties K of type T
 
-<code>{ [P in K]: T; }</code>
+ [P in K]: T;
 
 
 #### PdfDisplayMode

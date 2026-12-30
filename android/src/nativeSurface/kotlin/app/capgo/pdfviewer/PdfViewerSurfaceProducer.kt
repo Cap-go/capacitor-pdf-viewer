@@ -8,11 +8,8 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.net.Uri
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.util.Base64
 import android.view.Surface
 import app.capgo.nativesurface.core.NativeSurfaceConfig
 import app.capgo.nativesurface.core.NativeSurfaceManager
@@ -20,15 +17,8 @@ import app.capgo.nativesurface.core.NativeSurfaceProducer
 import app.capgo.nativesurface.core.SurfaceInputEvent
 import app.capgo.nativesurface.core.SurfaceWire
 import io.legere.pdfiumandroid.PdfDocument
-import io.legere.pdfiumandroid.PdfiumCore
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
-import java.io.OutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -40,14 +30,17 @@ import kotlin.math.roundToInt
  * (which, unlike `PdfRenderer`, opens encrypted files on every supported API level) directly onto the hardware MediaCodec [Surface]
  * with interactive pan drag, pinch-to-zoom, page navigation, dynamic loading, and idle heartbeats.
  */
-class PdfViewerSurfaceProducer(
-    private val appContext: Context? = NativeSurfaceManager.getApplicationContext(),
+class PdfViewerSurfaceProducer internal constructor(
+    private val appContext: Context?,
+    private val opener: PdfOpener,
 ) : NativeSurfaceProducer {
+    constructor(appContext: Context? = NativeSurfaceManager.getApplicationContext()) :
+        this(appContext, PdfOpener.default)
+
     override val producerType: String = "pdf-viewer"
 
     private val running = AtomicBoolean(false)
     private val dirty = AtomicBoolean(true)
-    private val loadGeneration = AtomicLong(0)
     private val stateLock = Any()
 
     private var renderThread: Thread? = null
@@ -55,7 +48,9 @@ class PdfViewerSurfaceProducer(
     private var viewportHeight = 480f
 
     private var pdfDocument: PdfDocument? = null
-    private var ownedTempFile: File? = null
+
+    /** The latest load while it is running. [pdfDocument] is then still the document it replaces, if any. */
+    private var activeLoad: PdfLoadCancellation? = null
     private var pageCount = 0
     private var currentPageIndex = 0
     private var currentPagePointWidth = 0f
@@ -125,7 +120,10 @@ class PdfViewerSurfaceProducer(
 
     override fun stop() {
         running.set(false)
-        loadGeneration.incrementAndGet()
+        synchronized(stateLock) {
+            activeLoad?.cancel()
+            activeLoad = null
+        }
         try {
             renderThread?.interrupt()
             renderThread?.join(400)
@@ -271,6 +269,8 @@ class PdfViewerSurfaceProducer(
                     "pageCount" to pageCount,
                     "zoom" to zoom.toDouble(),
                     "loaded" to (pdfDocument != null),
+                    "loading" to (activeLoad != null),
+                    "ready" to (pdfDocument != null && activeLoad == null),
                     "status" to statusMessage,
                 )
             }
@@ -291,30 +291,29 @@ class PdfViewerSurfaceProducer(
         val requestedPage = options["page"]?.toIntOrNull() ?: 1
         val requestedZoom = (options["zoom"] ?: options["scale"])?.toFloatOrNull()
 
-        val generation = loadGeneration.incrementAndGet()
+        val load = PdfLoadCancellation()
         synchronized(stateLock) {
+            activeLoad?.cancel()
+            activeLoad = load
             statusMessage = "Loading PDF…"
             dirty.set(true)
         }
 
         Thread({
             var opened: PdfDocument? = null
-            var tempFile: File? = null
             try {
-                val resolved = resolvePdfFile(source, sourceType, headers)
-                val file = resolved.first
-                tempFile = resolved.second
-                opened = openDocument(file, password)
+                val context = appContext ?: NativeSurfaceManager.getApplicationContext()
+                opened = opener.open(context, source, sourceType, headers, password, load)
                 val openedPageCount = opened.getPageCount()
 
                 synchronized(stateLock) {
-                    if (generation != loadGeneration.get()) {
-                        safeClose(opened, tempFile)
+                    if (activeLoad !== load) {
+                        safeClose(opened)
                         return@Thread
                     }
                     closeDocumentLocked()
+                    activeLoad = null
                     pdfDocument = opened
-                    ownedTempFile = tempFile
                     pageCount = openedPageCount
                     currentPageIndex = PdfViewerHelpers.pageIndex(requestedPage, pageCount)
                     if (requestedZoom != null && requestedZoom.isFinite()) {
@@ -327,9 +326,10 @@ class PdfViewerSurfaceProducer(
                     dirty.set(true)
                 }
             } catch (error: Throwable) {
-                safeClose(opened, tempFile)
+                safeClose(opened)
                 synchronized(stateLock) {
-                    if (generation != loadGeneration.get()) return@Thread
+                    if (activeLoad !== load) return@Thread
+                    activeLoad = null
                     closeDocumentLocked()
                     statusMessage = error.message ?: "Failed to load PDF"
                     dirty.set(true)
@@ -477,83 +477,12 @@ class PdfViewerSurfaceProducer(
 
     private fun closeDocumentLocked() {
         invalidatePageCacheLocked()
-        safeClose(pdfDocument, ownedTempFile)
+        safeClose(pdfDocument)
         pdfDocument = null
-        ownedTempFile = null
         pageCount = 0
         currentPageIndex = 0
         currentPagePointWidth = 0f
         currentPagePointHeight = 0f
-    }
-
-    private fun openDocument(file: File, password: String?): PdfDocument {
-        val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-        try {
-            // The returned document owns the descriptor and closes it.
-            return PdfiumCore(appContext).newDocument(pfd, password)
-        } catch (error: Throwable) {
-            pfd.close()
-            throw error
-        }
-    }
-
-    private fun resolvePdfFile(
-        source: String,
-        sourceType: String,
-        headers: Map<String, String>?,
-    ): Pair<File, File?> {
-        val cacheDir = appContext?.cacheDir
-            ?: NativeSurfaceManager.getApplicationContext()?.cacheDir
-            ?: File(System.getProperty("java.io.tmpdir") ?: "/tmp")
-        return when (sourceType) {
-            "url" -> {
-                val file = downloadToCache(source, headers, cacheDir)
-                file to file
-            }
-            "base64" -> {
-                val bytes = decodeBase64(source)
-                val file = writeTempFile(cacheDir) { it.write(bytes) }
-                file to file
-            }
-            else -> {
-                val file = if (source.startsWith("file:", ignoreCase = true)) {
-                    val path = Uri.parse(source).path ?: throw IllegalArgumentException("Invalid file URL")
-                    File(path)
-                } else {
-                    File(source)
-                }
-                file to null
-            }
-        }
-    }
-
-    private fun downloadToCache(urlString: String, headers: Map<String, String>?, cacheDir: File): File {
-        val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 30_000
-            readTimeout = 30_000
-            headers?.forEach { (key, value) -> setRequestProperty(key, value) }
-        }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) {
-                throw IllegalStateException("Failed to download PDF ($code)")
-            }
-            return connection.inputStream.use { input ->
-                writeTempFile(cacheDir) { output -> input.copyTo(output) }
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun decodeBase64(source: String): ByteArray {
-        val payload = if (source.startsWith("data:", ignoreCase = true)) {
-            source.substringAfter(',')
-        } else {
-            source
-        }.replace("\\s".toRegex(), "")
-        return Base64.decode(payload, Base64.DEFAULT)
     }
 
     private fun drawPill(canvas: Canvas, text: String, cx: Float, cy: Float, bgColor: Int, textSizePx: Float) {
@@ -605,25 +534,9 @@ class PdfViewerSurfaceProducer(
             }
         }
 
-        /** Creates a temp PDF in [cacheDir]; a partially written file is deleted when [write] fails. */
-        internal fun writeTempFile(cacheDir: File, write: (OutputStream) -> Unit): File {
-            val file = File.createTempFile("capgo-pdf-surface-", ".pdf", cacheDir)
-            try {
-                FileOutputStream(file).use(write)
-            } catch (error: Throwable) {
-                file.delete()
-                throw error
-            }
-            return file
-        }
-
-        private fun safeClose(document: PdfDocument?, tempFile: File?) {
+        private fun safeClose(document: PdfDocument?) {
             try {
                 document?.close()
-            } catch (_: Throwable) {
-            }
-            try {
-                tempFile?.delete()
             } catch (_: Throwable) {
             }
         }
