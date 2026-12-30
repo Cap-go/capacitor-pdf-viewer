@@ -3,6 +3,12 @@ import Capacitor
 import PDFKit
 import UIKit
 
+#if canImport(CapgoNativeSurfaceCore)
+import CapgoNativeSurfaceCore
+#elseif canImport(CapgoCapacitorNativeSurface)
+import CapgoCapacitorNativeSurface
+#endif
+
 @objc(PdfViewerPlugin)
 public class PdfViewerPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "PdfViewerPlugin"
@@ -25,6 +31,16 @@ public class PdfViewerPlugin: CAPPlugin, CAPBridgedPlugin {
     private let implementation = PdfViewer()
     private var session: PdfViewerSession?
     private var openGeneration = 0
+
+    override public func load() {
+        super.load()
+        #if canImport(CapgoNativeSurfaceCore) || canImport(CapgoCapacitorNativeSurface)
+        NativeSurfaceRegistry.shared.registerProducer(type: "pdf-viewer") {
+            PdfViewerSurfaceProducer()
+        }
+        NativeSurfaceRegistry.shared.registerViewProvider(PdfViewerNativeViewProvider.shared)
+        #endif
+    }
 
     @objc func open(_ call: CAPPluginCall) {
         guard let source = call.getString("source"), !source.isEmpty else {

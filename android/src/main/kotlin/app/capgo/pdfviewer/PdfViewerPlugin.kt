@@ -14,6 +14,7 @@ import android.widget.ImageView
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import app.capgo.nativesurface.core.NativeSurfaceRegistry
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -48,6 +49,11 @@ class PdfViewerPlugin : Plugin() {
 
     override fun load() {
         implementation = PdfViewer(context)
+        val appContext = context.applicationContext
+        NativeSurfaceRegistry.registerProducer("pdf-viewer") {
+            PdfViewerSurfaceProducer(appContext)
+        }
+        NativeSurfaceRegistry.registerViewProvider(PdfViewerNativeViewProvider.shared)
     }
 
     @PluginMethod

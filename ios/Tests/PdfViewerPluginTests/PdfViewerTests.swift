@@ -78,4 +78,26 @@ class PdfViewerTests: XCTestCase {
         let doubled = PdfViewer.appliedScale(relativeZoom: 2, baseScale: 0.5)
         XCTAssertEqual(PdfViewer.relativeZoom(scaleFactor: doubled, baseScale: 0.5), 2, accuracy: 0.0001)
     }
+
+    func testSurfaceProducerHelpersAndIdentifiers() {
+        #if canImport(CapgoNativeSurfaceCore) || canImport(CapgoCapacitorNativeSurface)
+        let producer = PdfViewerSurfaceProducer()
+        XCTAssertEqual(producer.producerType, "pdf-viewer")
+        XCTAssertEqual(PdfViewerNativeViewProvider.shared.viewType, "pdf-viewer-view")
+        XCTAssertEqual(PdfViewerSurfaceProducer.clampZoom(0.1), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(PdfViewerSurfaceProducer.clampZoom(10.0), 6.0, accuracy: 0.0001)
+        XCTAssertEqual(PdfViewerSurfaceProducer.clampZoom(2.5), 2.5, accuracy: 0.0001)
+
+        let headers = PdfViewerSurfaceProducer.parseHeaders("{\"Authorization\":\"Bearer abc\"}")
+        XCTAssertEqual(headers?["Authorization"], "Bearer abc")
+        XCTAssertNil(PdfViewerSurfaceProducer.parseHeaders("not-json"))
+
+        let zoomResult = producer.handleCommand("setZoom", payload: ["zoom": "2.0"])
+        XCTAssertEqual(zoomResult?["ok"] as? Bool, true)
+        XCTAssertEqual(zoomResult?["zoom"] as? Double ?? 0, 2.0, accuracy: 0.0001)
+
+        let missingSource = producer.handleCommand("load", payload: [:])
+        XCTAssertEqual(missingSource?["ok"] as? Bool, false)
+        #endif
+    }
 }

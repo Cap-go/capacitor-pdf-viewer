@@ -267,6 +267,38 @@ await PdfViewer.updateLayout({ x: 0, y: 0, width: 360, height: 640 });
 
 See **`example-app/`** (button **Custom UI (toBack)**) for a working demo.
 
+## Native Surface (`@capgo/capacitor-native-surface`)
+
+Use `PdfViewerSurface` to embed the native PDF viewer inside normal DOM layout with CSS z-index, transforms, and scroll participation via `@capgo/capacitor-native-surface`:
+
+- **Mode A (`mode: 'canvas'`, `producer: 'pdf-viewer'`)**: streams hardware-encoded native PDF frames (PDFKit on iOS, `PdfRenderer` on Android) directly into a `<canvas>` with pan drag, pinch-to-zoom, `setPage`, `nextPage`, `prevPage`, `setZoom`, and `load`.
+- **Mode B (`mode: 'same-layer'`, `viewType: 'pdf-viewer-view'`)**: mounts a genuine native `PDFView` (iOS) / `PdfViewerView` (Android) synchronized to a DOM element.
+
+```typescript
+import { PdfViewerSurface } from '@capgo/capacitor-pdf-viewer';
+
+// Mode A: interactive GPU-to-Canvas PDF renderer
+const surface = new PdfViewerSurface(document.querySelector('canvas')!, {
+  mode: 'canvas',
+  source: 'https://example.com/manual.pdf',
+  page: 1,
+  zoom: 1,
+});
+await surface.start();
+await surface.nextPage();
+await surface.setZoom(1.5);
+await surface.load({ source: '/path/on/device/other.pdf', page: 2 });
+await surface.stop();
+
+// Mode B: genuine native PDFView / PdfViewerView same-layer host
+const nativeView = new PdfViewerSurface(document.getElementById('pdf-slot')!, {
+  mode: 'same-layer',
+  source: 'https://example.com/manual.pdf',
+  scrollMode: 'continuous',
+});
+await nativeView.start();
+```
+
 <!-- capgo-related-plugins:start -->
 ## Related Capgo Plugins
 
