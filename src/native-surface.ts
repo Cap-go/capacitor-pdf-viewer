@@ -129,7 +129,13 @@ export interface PdfViewerSurfaceOptions {
    */
   forwardInput?: boolean;
   /**
-   * Automatically resize the Mode A stream when the canvas element resizes.
+   * Automatically resize the Mode A `'canvas'` stream when the canvas element resizes (iOS only).
+   *
+   * On Android, `@capgo/capacitor-native-surface` keeps the stream at the size it was started with, so this
+   * option has no visible effect: after a rotation or another aspect ratio change, the canvas scales the old
+   * frame size. Set `object-fit: contain` on your own `<canvas>` to avoid distortion (the canvas created inside
+   * a container element already has it), and call `stop()` then `start()` to stream at the new size. Restarting
+   * reopens the document, page and zoom from these options. Mode B `'same-layer'` resizes natively on both platforms.
    *
    * @default true
    */
@@ -427,6 +433,8 @@ export class PdfViewerSurface {
     canvas.style.display = 'block';
     canvas.style.width = '100%';
     canvas.style.height = '100%';
+    // Android streams keep their startup size, so letterbox instead of stretching after a resize.
+    canvas.style.objectFit = 'contain';
     canvas.style.touchAction = 'none';
     this.element.appendChild(canvas);
     this.managedCanvas = canvas;

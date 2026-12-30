@@ -327,6 +327,14 @@ const nativeView = new PdfViewerSurface(document.getElementById('pdf-slot')!, {
 await nativeView.start();
 ```
 
+### Resizing and rotation
+
+- **Mode A on iOS**: the stream follows the canvas size (`autoResize`, on by default).
+- **Mode A on Android**: the stream keeps the size it was started with, even with `autoResize`, because `@capgo/capacitor-native-surface` does not resize the Android video encoder. After a rotation or another aspect ratio change:
+  - Set `object-fit: contain` on your `<canvas>` so the page is letterboxed instead of stretched. If you pass a container element, the canvas created inside it already has this style. While letterboxed, drags and pinches are still measured against the whole canvas element, so panning may not track the finger exactly.
+  - To fill the new size, call `await surface.stop()` then `await surface.start()`. This reopens the document, page and zoom passed to the constructor. To keep the user's position, read `page` and `zoom` with `sendCommand('getState')` before stopping, then call `setPage` and `setZoom` once the document is ready again. If you set a fixed `width` and `height`, create a new `PdfViewerSurface` with the new values instead.
+- **Mode B (`same-layer`)**: the native view resizes with its DOM element on both platforms. Prefer it when the layout changes size often.
+
 <!-- capgo-related-plugins:start -->
 ## Related Capgo Plugins
 

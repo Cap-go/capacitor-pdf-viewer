@@ -152,6 +152,17 @@ describe('PdfViewerSurface', () => {
     await viewSurface.stop();
   });
 
+  test('letterboxes the canvas it creates in a container', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const surface = new PdfViewerSurface(container, { source: 'https://example.com/sample.pdf' });
+
+    await surface.start();
+
+    expect(container.querySelector('canvas')?.style.objectFit).toBe('contain');
+    await surface.stop();
+  });
+
   test('stop waits for a pending start before releasing it', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
