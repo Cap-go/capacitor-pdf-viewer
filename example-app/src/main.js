@@ -273,6 +273,24 @@ const defaultCanvasArgb = () => {
   return null;
 };
 
+/** Without a color option the viewer must show the platform default, never a color set by an earlier step. */
+const expectDefaultBackground = async () => {
+  const fallback = defaultCanvasArgb();
+  if (fallback) {
+    await expectNativeBackground(fallback);
+    return;
+  }
+  const { color } = await withE2eTimeout(
+    PdfViewer.getViewerBackgroundColor(),
+    'getViewerBackgroundColor',
+  );
+  const got = normalizeArgbHex(color);
+  if ([`#ff${E2E_INITIAL_COLOR.slice(1)}`, '#ff335577'].includes(got)) {
+    throw new Error(`default open still shows custom color ${got}`);
+  }
+  setE2eNativeBgLabel(got);
+};
+
 const runE2eOpenWithColor = async () => {
   if (!Capacitor.isNativePlatform()) {
     await setE2eStatus('E2E: native only');
@@ -313,16 +331,7 @@ const runE2eOpenWithoutColor = async () => {
     setCustomUiVisible(false);
     const source = await bundledSample();
     await withE2eTimeout(openE2eViewer(source), 'open-without-color');
-    const fallback = defaultCanvasArgb();
-    if (fallback) {
-      await expectNativeBackground(fallback);
-    } else {
-      const { color } = await PdfViewer.getViewerBackgroundColor();
-      setE2eNativeBgLabel(normalizeArgbHex(color));
-      if ([`#ff${E2E_INITIAL_COLOR.slice(1)}`, '#ff335577'].includes(normalizeArgbHex(color))) {
-        throw new Error('default open still shows custom color');
-      }
-    }
+    await expectDefaultBackground();
     await setE2eStatus('E2E: default-bg verified open');
     await holdThenClose();
     await setE2eStatus('E2E: open-without-color ok');
@@ -348,10 +357,7 @@ const runE2eInvalidColors = async () => {
       openE2eViewer(source, { backgroundColor: 'not-a-color' }),
       'invalid-color-open',
     );
-    const fallback = defaultCanvasArgb() ?? null;
-    if (fallback) {
-      await expectNativeBackground(fallback);
-    }
+    await expectDefaultBackground();
     let rejected = false;
     try {
       await PdfViewer.setBackgroundColor({ color: 'bad' });
@@ -383,13 +389,7 @@ const runE2eRelaunchDefault = async () => {
     setCustomUiVisible(false);
     const source = await bundledSample();
     await withE2eTimeout(openE2eViewer(source), 'relaunch-default');
-    const fallback = defaultCanvasArgb();
-    if (fallback) {
-      await expectNativeBackground(fallback);
-    } else {
-      const { color } = await PdfViewer.getViewerBackgroundColor();
-      setE2eNativeBgLabel(normalizeArgbHex(color));
-    }
+    await expectDefaultBackground();
     await closeE2eViewer();
     await setE2eStatus('E2E: relaunch default ok');
     return true;

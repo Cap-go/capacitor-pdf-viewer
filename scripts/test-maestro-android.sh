@@ -94,14 +94,19 @@ wait_for_device
 ANIMATION_SETTINGS=(window_animation_scale transition_animation_scale animator_duration_scale)
 ANIMATION_VALUES=()
 for setting in "${ANIMATION_SETTINGS[@]}"; do
-  ANIMATION_VALUES+=("$(adb -s "$DEVICE_ID" shell settings get global "$setting" 2>/dev/null | tr -d '\r' || true)")
+  # Every read must succeed before anything changes. An unset setting reads as "null"; empty output is a failed read.
+  if ! value="$(adb -s "$DEVICE_ID" shell settings get global "$setting" | tr -d '\r')" || [[ -z "$value" ]]; then
+    echo "Could not read $setting from $DEVICE_ID; no animation setting was changed." >&2
+    exit 1
+  fi
+  ANIMATION_VALUES+=("$value")
 done
 
 restore_animations() {
   local i value
   for i in "${!ANIMATION_SETTINGS[@]}"; do
     value="${ANIMATION_VALUES[$i]}"
-    if [[ -z "$value" || "$value" == "null" ]]; then
+    if [[ "$value" == "null" ]]; then
       adb -s "$DEVICE_ID" shell settings delete global "${ANIMATION_SETTINGS[$i]}" >/dev/null 2>&1 || true
     else
       adb -s "$DEVICE_ID" shell settings put global "${ANIMATION_SETTINGS[$i]}" "$value" >/dev/null 2>&1 || true

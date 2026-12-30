@@ -68,6 +68,23 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     host.style.background = color;
   }
 
+  /** Give the inline host its own background back. No-op when this plugin has not painted it. */
+  private restoreHostBackground(): void {
+    const restore = this.inlineHostRestore;
+    this.inlineHostRestore = null;
+    if (!restore) {
+      return;
+    }
+    const { style } = restore.host;
+    for (const [prop, value, priority] of restore.declarations) {
+      if (value) {
+        style.setProperty(prop, value, priority);
+      } else {
+        style.removeProperty(prop);
+      }
+    }
+  }
+
   private rejectUnderWebView(options: OpenPdfOptions): void {
     if (options.toBack === true || options.mode === 'underWebView') {
       const message =
@@ -272,7 +289,10 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
       throw new Error('Invalid color; expected #RRGGBB or #AARRGGBB');
     }
     this.frame.style.background = parsed;
-    this.paintHostBackground(this.host, parsed);
+    // A hidden inline viewer leaves the app's host alone; show() paints it with the color stored here.
+    if (this.overlay || this.frame.style.visibility !== 'hidden') {
+      this.paintHostBackground(this.host, parsed);
+    }
     this.viewerColorArgb = normalizeArgbHex(options.color);
   }
 
@@ -306,6 +326,8 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     const target = overlay ?? this.frame;
     const hadFocus = !!overlay && overlay.contains(document.activeElement);
     target.style.visibility = 'hidden';
+    // The inline host stays visible, so it must not keep showing the viewer's color.
+    this.restoreHostBackground();
     // A hidden overlay must not keep the app behind it inert, nor leave focus on an invisible control.
     this.releaseBackground?.();
     this.releaseBackground = null;
@@ -320,7 +342,11 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     }
     const overlay = this.overlay;
     const target = overlay ?? this.frame;
+    const wasHidden = target.style.visibility === 'hidden';
     target.style.visibility = 'visible';
+    if (wasHidden && this.inlineHost && this.viewerColorArgb) {
+      this.paintHostBackground(this.inlineHost, this.frame.style.background);
+    }
     if (overlay && !this.releaseBackground) {
       // Re-enter the modal: remember where focus is now (the app may have moved it while hidden),
       // make the page inert again and move focus back into the dialog.
@@ -375,8 +401,6 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     this.restoreFocusTo = null;
     const revoke = this.revokeUrl;
     this.revokeUrl = null;
-    const inlineHostRestore = this.inlineHostRestore;
-    this.inlineHostRestore = null;
     this.inlineHost = null;
     this.viewerColorArgb = null;
     this.defaultViewerColorArgb = INLINE_DEFAULT_ARGB;
@@ -397,16 +421,7 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     } else {
       frame?.remove();
       host?.replaceChildren();
-    }
-    if (inlineHostRestore) {
-      const { style } = inlineHostRestore.host;
-      for (const [prop, value, priority] of inlineHostRestore.declarations) {
-        if (value) {
-          style.setProperty(prop, value, priority);
-        } else {
-          style.removeProperty(prop);
-        }
-      }
+      this.restoreHostBackground();
     }
     revoke?.();
     if (emit) {

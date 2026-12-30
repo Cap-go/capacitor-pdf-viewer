@@ -189,7 +189,7 @@ class PdfViewerPlugin : Plugin() {
     @PluginMethod
     fun getViewerBackgroundColor(call: PluginCall) {
         val activeViewer = viewer
-        if (activeViewer == null) {
+        if (activeViewer == null || document == null) {
             call.reject("No PDF is open")
             return
         }
@@ -209,7 +209,7 @@ class PdfViewerPlugin : Plugin() {
         }
         val activeViewer = viewer
         val container = host
-        if (activeViewer == null || container == null) {
+        if (activeViewer == null || container == null || document == null) {
             call.reject("No PDF is open")
             return
         }
@@ -371,8 +371,11 @@ class PdfViewerPlugin : Plugin() {
         if (mode == "inline") {
             measureElement(elementId!!) { rect ->
                 if (rect == null) {
-                    opened.close()
-                    document = null
+                    // Drop the viewer that was never attached. A newer open() has already closed this document
+                    // and owns the current state, so leave that alone.
+                    if (document === opened) {
+                        dismiss(emitClose = false)
+                    }
                     val message = "Inline element not found"
                     notifyListeners("error", JSObject().put("message", message))
                     call.reject(message)

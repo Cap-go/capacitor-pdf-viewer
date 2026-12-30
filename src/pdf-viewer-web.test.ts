@@ -491,4 +491,63 @@ describe('PdfViewerWeb', () => {
     expect(host.style.getPropertyValue('background-color')).toBe('rgb(7, 8, 9)');
     expect(host.style.getPropertyPriority('background-color')).toBe('important');
   });
+
+  describe('inline host background while hidden', () => {
+    const openInline = async (backgroundColor?: string) => {
+      const host = document.createElement('div');
+      host.id = 'inline-host-hidden';
+      host.style.background = 'rgb(1, 2, 3)';
+      document.body.appendChild(host);
+      await viewer.open({
+        source: SAMPLE_PDF_BASE64,
+        sourceType: 'base64',
+        mode: 'inline',
+        elementId: 'inline-host-hidden',
+        backgroundColor,
+      });
+      return host;
+    };
+
+    it('restores the host on hide and paints it again on show', async () => {
+      const host = await openInline('#223344');
+      expect(host.style.background).toBe('#223344');
+      await viewer.hide();
+      expect(host.style.background).toBe('rgb(1, 2, 3)');
+      await viewer.show();
+      expect(host.style.background).toBe('#223344');
+      await viewer.close();
+      expect(host.style.background).toBe('rgb(1, 2, 3)');
+    });
+
+    it('defers setBackgroundColor painting of the host until show', async () => {
+      const host = await openInline('#223344');
+      await viewer.hide();
+      await viewer.setBackgroundColor({ color: '#aabbcc' });
+      expect(host.style.background).toBe('rgb(1, 2, 3)');
+      await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#ffaabbcc' });
+      await viewer.show();
+      expect(host.style.background).toBe('#aabbcc');
+      await viewer.close();
+      expect(host.style.background).toBe('rgb(1, 2, 3)');
+    });
+
+    it('keeps a background the app sets while hidden when closing hidden or after show', async () => {
+      const host = await openInline('#223344');
+      await viewer.hide();
+      host.style.background = 'rgb(4, 5, 6)';
+      await viewer.show();
+      expect(host.style.background).toBe('#223344');
+      await viewer.hide();
+      expect(host.style.background).toBe('rgb(4, 5, 6)');
+      await viewer.close();
+      expect(host.style.background).toBe('rgb(4, 5, 6)');
+    });
+
+    it('never paints the host across hide and show when no color was set', async () => {
+      const host = await openInline();
+      await viewer.hide();
+      await viewer.show();
+      expect(host.style.background).toBe('rgb(1, 2, 3)');
+    });
+  });
 });

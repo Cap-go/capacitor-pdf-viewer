@@ -103,12 +103,17 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
 
         if request.mode == "inline" {
             guard let elementId = request.elementId else {
+                dismiss(emitClose: false)
                 call.reject(PdfViewerError.missingElementId.localizedDescription)
                 return
             }
             measureElement(elementId) { [weak self] rect in
                 guard let self else { return }
                 guard let rect else {
+                    // Drop the viewer that was never attached, unless a newer open() already replaced it.
+                    if self.pdfView === view {
+                        self.dismiss(emitClose: false)
+                    }
                     let message = PdfViewerError.elementNotFound.localizedDescription
                     self.plugin?.notifyListeners("error", data: ["message": message])
                     call.reject(message)
