@@ -49,6 +49,7 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
   private var isHiddenLayer = false
   private var touchRouter: PdfWebViewTouchRouter?
     private var customBackgroundColor: UIColor?
+    private weak var closeButton: UIButton?
     /// Watches the WebView's host so an inline viewer follows its element after a rotation or fold.
     private var webViewSizeObserver: PdfSizeTrackingView?
     private var inlineElementId: String?
@@ -143,6 +144,9 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         customBackgroundColor = color
         if let controller = fullscreenController {
             controller.view.backgroundColor = color
+        }
+        if let closeButton {
+            PdfCloseButtonStyle.apply(to: closeButton)
         }
         applyPdfRegionBackground(to: pdfView)
         call.resolve()
@@ -386,6 +390,10 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
             closeButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .body)
             closeButton.titleLabel?.adjustsFontForContentSizeCategory = true
             closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+            if customBackgroundColor != nil {
+                PdfCloseButtonStyle.apply(to: closeButton)
+            }
+            self.closeButton = closeButton
             closeButton.translatesAutoresizingMaskIntoConstraints = false
             controller.view.addSubview(closeButton)
             let safeArea = controller.view.safeAreaLayoutGuide

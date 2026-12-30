@@ -40,7 +40,7 @@
     "verify:ios": "xcodebuild -scheme CapgoCapacitorPdfViewer -destination generic/platform=iOS",
     "verify:android": "cd android && ./gradlew clean build test && cd ..",
     "verify:web": "bun run build && tsc --noEmit -p tsconfig.test.json && bun run test:web",
-    "test:web": "bun test --preload ./src/test-dom-setup.ts src/*.test.ts",
+    "test:web": "bun test --preload ./src/test-dom-setup.ts src/*.test.ts && bun test ./scripts/maestro/maestro-scripts.test.mjs",
     "lint": "bun run eslint && bun run prettier -- --check && bun run swiftlint -- lint",
     "fmt": "bun run eslint -- --fix && bun run prettier -- --write && bun run swiftlint -- --fix --format",
     "eslint": "eslint \"**/*.ts\"",

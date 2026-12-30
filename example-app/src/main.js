@@ -2,6 +2,8 @@ import './style.css';
 
 import { Capacitor } from '@capacitor/core';
 import { PdfViewer } from '@capgo/capacitor-pdf-viewer';
+
+import { E2E_MARGIN_ZOOM, createCloseGate, waitForColor } from './e2e-sync.js';
 // @capgo/capacitor-updater has no Capacitor 9 release yet. No-op stand-in for the example app until it does.
 const CapacitorUpdater = {
   notifyAppReady: async () => undefined,
@@ -217,6 +219,13 @@ const closeE2eViewer = async () => {
 };
 
 const openE2eViewer = async (source, options = {}) => {
+  const result = await openE2eViewerAtFit(source, options);
+  // At fit zoom the page covers the full width and hides the background the pixel checker samples.
+  await PdfViewer.setZoom({ scale: E2E_MARGIN_ZOOM });
+  return result;
+};
+
+const openE2eViewerAtFit = async (source, options) => {
   if (import.meta.env.VITE_MAESTRO_FULLSCREEN_BG === '1') {
     // A .fullScreen presentation hides the web view (and the DOM status), so keep the native Close control as the
     // visible anchor for Maestro while the PDF is open. Statuses are asserted after close, when the DOM is back.
@@ -244,22 +253,24 @@ const normalizeArgbHex = (hex) => hex.trim().toLowerCase();
 const e2eFullscreen = import.meta.env.VITE_MAESTRO_FULLSCREEN_BG === '1';
 /** How long a verified viewer stays open so Maestro can capture it before the app closes it. */
 const E2E_HOLD_MS = 1200;
-const holdThenClose = async () => {
+/**
+ * Fullscreen hides the DOM statuses, so there Maestro takes its screenshot and then taps the native Close button.
+ * The viewer stays open until that tap; inline, the app closes it after a short hold.
+ */
+const holdThenClose = async (closeGate) => {
+  if (e2eFullscreen) {
+    await closeGate.waitForClose();
+    return;
+  }
   await new Promise((resolve) => window.setTimeout(resolve, E2E_HOLD_MS));
   await closeE2eViewer().catch(() => {});
 };
 
 const expectNativeBackground = async (expectedArgb) => {
-  await new Promise((resolve) => window.setTimeout(resolve, 600));
-  const { color } = await withE2eTimeout(
-    PdfViewer.getViewerBackgroundColor(),
+  const got = await withE2eTimeout(
+    waitForColor(async () => (await PdfViewer.getViewerBackgroundColor()).color, expectedArgb),
     'getViewerBackgroundColor',
   );
-  const got = normalizeArgbHex(color);
-  const want = normalizeArgbHex(expectedArgb);
-  if (got !== want) {
-    throw new Error(`native bg ${got} expected ${want}`);
-  }
   setE2eNativeBgLabel(got);
   return got;
 };
@@ -297,6 +308,7 @@ const runE2eOpenWithColor = async () => {
     return false;
   }
   await setE2eStatus('E2E: running open-with-color');
+  const closeGate = await createCloseGate(PdfViewer);
   try {
     cancelAutoOpenCustomUi();
     setCustomUiVisible(false);
@@ -308,8 +320,9 @@ const runE2eOpenWithColor = async () => {
     await expectNativeBackground(`#ff${E2E_INITIAL_COLOR.slice(1)}`);
     await PdfViewer.setBackgroundColor({ color: '#335577' });
     await expectNativeBackground('#ff335577');
+    closeGate.assertOpen('the color update was verified');
     await setE2eStatus('E2E: set-bg-while-open ok #ff335577');
-    await holdThenClose();
+    await holdThenClose(closeGate);
     log('e2e', 'E2E: open-with-color ok');
     await setE2eStatus('E2E: open-with-color ok');
     return true;
@@ -317,6 +330,8 @@ const runE2eOpenWithColor = async () => {
     await closeE2eViewer().catch(() => {});
     await setE2eStatus(`E2E: failed ${error?.message ?? error}`);
     return false;
+  } finally {
+    await closeGate.release();
   }
 };
 
@@ -326,20 +341,24 @@ const runE2eOpenWithoutColor = async () => {
     return false;
   }
   await setE2eStatus('E2E: running open-without-color');
+  const closeGate = await createCloseGate(PdfViewer);
   try {
     cancelAutoOpenCustomUi();
     setCustomUiVisible(false);
     const source = await bundledSample();
     await withE2eTimeout(openE2eViewer(source), 'open-without-color');
     await expectDefaultBackground();
+    closeGate.assertOpen('the default color was verified');
     await setE2eStatus('E2E: default-bg verified open');
-    await holdThenClose();
+    await holdThenClose(closeGate);
     await setE2eStatus('E2E: open-without-color ok');
     return true;
   } catch (error) {
     await closeE2eViewer().catch(() => {});
     await setE2eStatus(`E2E: failed ${error?.message ?? error}`);
     return false;
+  } finally {
+    await closeGate.release();
   }
 };
 

@@ -48,16 +48,22 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
   /** Inline host element of the open viewer, or null in overlay mode. */
   private inlineHost: HTMLElement | null = null;
   /**
-   * Background longhands (value and priority) of the inline host captured right before this plugin first
-   * wrote its background. Null until such a write happens, so close() leaves app-owned backgrounds alone.
+   * Background of the inline host captured right before this plugin first wrote it: the longhands (value and
+   * priority), plus the shorthand for `var()` declarations, whose longhands read back empty.
+   * Null until such a write happens, so close() leaves app-owned backgrounds alone.
    */
-  private inlineHostRestore: { host: HTMLElement; declarations: [string, string, string][] } | null = null;
+  private inlineHostRestore: {
+    host: HTMLElement;
+    shorthand: [string, string];
+    declarations: [string, string, string][];
+  } | null = null;
 
   /** Paint the host background, first saving the inline host's own declarations if this is the first write. */
   private paintHostBackground(host: HTMLElement, color: string): void {
     if (host === this.inlineHost && !this.inlineHostRestore) {
       this.inlineHostRestore = {
         host,
+        shorthand: [host.style.getPropertyValue('background'), host.style.getPropertyPriority('background')],
         declarations: BACKGROUND_LONGHANDS.map((prop) => [
           prop,
           host.style.getPropertyValue(prop),
@@ -76,6 +82,12 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
       return;
     }
     const { style } = restore.host;
+    const [shorthand, shorthandPriority] = restore.shorthand;
+    // A var() shorthand can't be expanded into longhands, so put its original text back instead.
+    if (shorthand && restore.declarations.every(([, value]) => !value)) {
+      style.setProperty('background', shorthand, shorthandPriority);
+      return;
+    }
     for (const [prop, value, priority] of restore.declarations) {
       if (value) {
         style.setProperty(prop, value, priority);

@@ -5,15 +5,28 @@ set -euo pipefail
 MAESTRO_VERSION="${MAESTRO_VERSION:-cli-2.4.0}"
 BASE_URL="https://github.com/mobile-dev-inc/Maestro/releases/download/${MAESTRO_VERSION}"
 TMP_DIR="$(mktemp -d)"
-MAESTRO_BIN="$HOME/.maestro/bin/maestro"
-MAESTRO_VERSION_FILE="$HOME/.maestro/.capgo-maestro-version"
+# ~/.maestro also holds the user's own Maestro install, settings and test results. This script only ever writes to
+# (and replaces) its own versioned directory in there.
+INSTALL_DIR="$HOME/.maestro/capgo/$MAESTRO_VERSION"
+MAESTRO_VERSION_FILE="$INSTALL_DIR/.capgo-maestro-version"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-if [[ -x "$MAESTRO_BIN" && -d "$HOME/.maestro/lib" && -f "$MAESTRO_VERSION_FILE" ]] &&
-  [[ "$(cat "$MAESTRO_VERSION_FILE")" == "$MAESTRO_VERSION" ]]; then
+if [[ ! "$MAESTRO_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+  echo "Invalid MAESTRO_VERSION: $MAESTRO_VERSION" >&2
+  exit 1
+fi
+
+publish_path() {
   if [[ -n "${GITHUB_PATH:-}" ]]; then
-    echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+    echo "$INSTALL_DIR/bin" >> "$GITHUB_PATH"
+  else
+    echo "Maestro ${MAESTRO_VERSION} is in $INSTALL_DIR. Add it to PATH: export PATH=\"$INSTALL_DIR/bin:\$PATH\""
   fi
+}
+
+if [[ -x "$INSTALL_DIR/bin/maestro" && -d "$INSTALL_DIR/lib" && -f "$MAESTRO_VERSION_FILE" ]] &&
+  [[ "$(cat "$MAESTRO_VERSION_FILE")" == "$MAESTRO_VERSION" ]]; then
+  publish_path
   exit 0
 fi
 
@@ -58,17 +71,15 @@ if [[ -z "$INSTALL_PATH" ]]; then
 fi
 
 INSTALL_ROOT="$(dirname "$(dirname "$INSTALL_PATH")")"
-rm -rf "$HOME/.maestro"
-mkdir -p "$HOME/.maestro"
-cp -R "$INSTALL_ROOT"/. "$HOME/.maestro/"
-
-if [[ ! -f "$HOME/.maestro/bin/maestro" || ! -d "$HOME/.maestro/lib" ]]; then
-  echo "Incomplete Maestro installation for ${MAESTRO_VERSION}" >&2
+if [[ ! -d "$INSTALL_ROOT/lib" ]]; then
+  echo "Incomplete Maestro distribution for ${MAESTRO_VERSION}" >&2
   exit 1
 fi
 
-chmod 0755 "$HOME/.maestro/bin/maestro"
+rm -rf "$INSTALL_DIR"
+mkdir -p "$INSTALL_DIR"
+cp -R "$INSTALL_ROOT"/. "$INSTALL_DIR/"
+chmod 0755 "$INSTALL_DIR/bin/maestro"
+# Written last, so an interrupted copy is never mistaken for a complete install.
 printf '%s\n' "$MAESTRO_VERSION" > "$MAESTRO_VERSION_FILE"
-if [[ -n "${GITHUB_PATH:-}" ]]; then
-  echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
-fi
+publish_path

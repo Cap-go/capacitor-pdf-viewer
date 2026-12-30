@@ -492,6 +492,61 @@ describe('PdfViewerWeb', () => {
     expect(host.style.getPropertyPriority('background-color')).toBe('important');
   });
 
+  it.each(['', 'important'])(
+    'restores a var() background shorthand after hide and close (priority "%s")',
+    async (priority) => {
+      const host = document.createElement('div');
+      host.id = 'inline-host-var';
+      host.style.setProperty('--surface', '#102030');
+      host.style.setProperty('background', 'var(--surface)', priority);
+      document.body.appendChild(host);
+      // Browsers replace the whole declaration on a shorthand write; happy-dom keeps the var() text, so clear it first.
+      const target = host.style;
+      const setProperty = (prop: string, value: string, valuePriority?: string) => {
+        if (prop === 'background') {
+          target.removeProperty('background');
+        }
+        target.setProperty(prop, value, valuePriority);
+      };
+      const style = new Proxy(target, {
+        get: (_, prop) => {
+          if (prop === 'setProperty') {
+            return setProperty;
+          }
+          const value = Reflect.get(target, prop);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+        set: (_, prop, value) => {
+          setProperty(String(prop), value);
+          return true;
+        },
+      });
+      Object.defineProperty(host, 'style', { value: style });
+      expect(style.getPropertyValue('background-color')).toBe('');
+      const expectOriginal = () => {
+        expect(style.getPropertyValue('background')).toBe('var(--surface)');
+        expect(style.getPropertyPriority('background')).toBe(priority);
+        expect(style.getPropertyValue('--surface')).toBe('#102030');
+      };
+
+      await viewer.open({
+        source: SAMPLE_PDF_BASE64,
+        sourceType: 'base64',
+        mode: 'inline',
+        elementId: 'inline-host-var',
+        backgroundColor: '#223344',
+      });
+      expect(style.background).toBe('#223344');
+      await viewer.hide();
+      expectOriginal();
+      await viewer.show();
+      expect(style.background).toBe('#223344');
+      await viewer.setBackgroundColor({ color: '#aabbcc' });
+      await viewer.close();
+      expectOriginal();
+    },
+  );
+
   describe('inline host background while hidden', () => {
     const openInline = async (backgroundColor?: string) => {
       const host = document.createElement('div');

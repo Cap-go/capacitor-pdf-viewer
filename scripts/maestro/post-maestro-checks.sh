@@ -10,6 +10,32 @@ find_shot() {
   find "$RESULTS_DIR" -type f -name "${name}*.png" 2>/dev/null | head -n 1
 }
 
+# Print the YAML files of the flows this run selected (the runner stages them in maestro-workspace/config.yaml).
+selected_flows() {
+  local workspace="$RESULTS_DIR/maestro-workspace" entry
+  sed -n 's/^[[:space:]]*-[[:space:]]*//p' "$workspace/config.yaml" 2>/dev/null | tr -d "\"'\r" |
+    while IFS= read -r entry; do
+      # Unquoted on purpose: Maestro flow entries may be globs. IFS is empty, so spaces in paths survive.
+      IFS=
+      for file in "$workspace"/$entry; do
+        [[ ! -f "$file" ]] || printf '%s\n' "$file"
+      done
+    done
+}
+
+FLOW_FILES=()
+while IFS= read -r flow_file; do
+  FLOW_FILES+=("$flow_file")
+done < <(selected_flows)
+
+# Flows without color screenshots (such as the relaunch flow) assert everything in Maestro. When the selected flows
+# can't be determined, or they pull in subflows, keep requiring the screenshots instead of skipping the check.
+if [[ "${#FLOW_FILES[@]}" -gt 0 ]] &&
+  ! grep -Eq '^[[:space:]]*-[[:space:]]*(takeScreenshot:.*e2e-(custom|default)-bg-open|runFlow)' "${FLOW_FILES[@]}"; then
+  echo "The selected flows take no background color screenshots; skipping the pixel checks."
+  exit 0
+fi
+
 CUSTOM_SHOT="$(find_shot e2e-custom-bg-open || true)"
 DEFAULT_SHOT="$(find_shot e2e-default-bg-open || true)"
 
