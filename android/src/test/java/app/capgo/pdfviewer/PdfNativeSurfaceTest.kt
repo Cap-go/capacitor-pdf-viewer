@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
 import app.capgo.nativesurface.core.NativeSurfaceConfig
@@ -77,6 +79,15 @@ class PdfNativeSurfaceTest {
     private fun options(source: String) = mapOf("source" to source, "sourceType" to "file")
 
     private fun View.layoutAt(width: Int, height: Int) = layout(0, 0, width, height)
+
+    private fun View.tap(x: Float, y: Float) {
+        val time = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(time, time, action, x, y, 0)
+            onTouchEvent(event)
+            event.recycle()
+        }
+    }
 
     @Test
     fun initialPageIsAppliedWhenLayoutComesAfterBind() {
@@ -161,6 +172,23 @@ class PdfNativeSurfaceTest {
 
         provider.destroyView("broken", view)
         verify(document).close()
+    }
+
+    @Test
+    fun tappingASinglePageViewThatFailedToBindDoesNothing() {
+        val document = fakeDocument()
+        `when`(document.openPage(0)).thenThrow(IllegalStateException("cannot load page"))
+        val provider = PdfViewerNativeViewProvider(FakeOpener(mapOf("/a.pdf" to document)))
+
+        val view =
+            provider.createView(context, "broken", options("/a.pdf") + ("scrollMode" to "single")) as PdfViewerView
+        view.layoutAt(500, 800)
+        waitUntil("broken document closed") { runCatching { verify(document).close() }.isSuccess }
+        assertFalse(view.isBound())
+
+        view.tap(100f, 100f)
+
+        provider.destroyView("broken", view)
     }
 
     @Test

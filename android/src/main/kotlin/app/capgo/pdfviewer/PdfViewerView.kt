@@ -326,6 +326,8 @@ class PdfViewerView @JvmOverloads constructor(
     }
 
     private fun handleTap(x: Float, y: Float) {
+        // Nothing to hit without a laid out document, for example when it failed to load.
+        if (document == null || pageWidths.isEmpty()) return
         val scale = fitScale * userScale
         val pageIndex = if (continuous) {
             pageOffsets.indices.firstOrNull { i ->
