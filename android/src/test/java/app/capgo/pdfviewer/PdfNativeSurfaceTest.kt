@@ -142,6 +142,23 @@ class PdfNativeSurfaceTest {
     }
 
     @Test
+    fun anUnloadablePageLeavesTheViewEmptyAndClosesTheDocument() {
+        val document = fakeDocument()
+        `when`(document.openPage(1)).thenThrow(IllegalStateException("cannot load page"))
+        val provider = PdfViewerNativeViewProvider(FakeOpener(mapOf("/a.pdf" to document)))
+
+        val view = provider.createView(context, "broken", options("/a.pdf") + ("zoom" to "2")) as PdfViewerView
+        view.layoutAt(500, 800)
+        waitUntil("broken document closed") { runCatching { verify(document).close() }.isSuccess }
+        assertFalse(view.isBound())
+        assertEquals(1f, view.currentZoom(), 0f)
+        assertSame(view, provider.viewer("broken"))
+
+        provider.destroyView("broken", view)
+        verify(document).close()
+    }
+
+    @Test
     fun producerIsNotReadyWhileAReplacementLoads() {
         val first = fakeDocument()
         val second = fakeDocument(pages = 7)

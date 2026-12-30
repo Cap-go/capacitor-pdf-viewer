@@ -82,7 +82,15 @@ class PdfViewerNativeViewProvider internal constructor(private val opener: PdfOp
                         return@post
                     }
                     entry.document = opened
-                    entry.view.bind(opened, continuous, initialPage)
+                    try {
+                        entry.view.bind(opened, continuous, initialPage)
+                    } catch (_: Throwable) {
+                        // Pdfium throws on a page it cannot load; leave the view mounted and empty.
+                        entry.document = null
+                        entry.view.release()
+                        closeQuietly(opened)
+                        return@post
+                    }
                     if (initialZoom != null && initialZoom.isFinite() && initialZoom > 0f) {
                         entry.view.setZoom(initialZoom)
                     }
