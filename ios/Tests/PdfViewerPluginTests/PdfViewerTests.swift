@@ -79,6 +79,30 @@ class PdfViewerTests: XCTestCase {
         XCTAssertEqual(PdfViewer.relativeZoom(scaleFactor: doubled, baseScale: 0.5), 2, accuracy: 0.0001)
     }
 
+    @MainActor
+    func testNativeViewLoadGenerationIsNotReusedAfterRemount() {
+        #if canImport(CapgoNativeSurfaceCore) || canImport(CapgoCapacitorNativeSurface)
+        let provider = PdfViewerNativeViewProvider.shared
+        let options = ["source": "/missing.pdf", "sourceType": "path"]
+        let surfaceId = "remount-test"
+
+        let firstView = provider.createView(surfaceId: surfaceId, options: options)
+        let firstGeneration = provider.loadGenerations[surfaceId]
+        XCTAssertNotNil(firstGeneration)
+        provider.destroyView(surfaceId: surfaceId, view: firstView)
+        XCTAssertNil(provider.loadGenerations[surfaceId])
+
+        let secondView = provider.createView(surfaceId: surfaceId, options: options)
+        XCTAssertNotEqual(provider.loadGenerations[surfaceId], firstGeneration)
+
+        // Destroying the old view again must not detach its replacement.
+        provider.destroyView(surfaceId: surfaceId, view: firstView)
+        XCTAssertTrue(provider.pdfView(for: surfaceId) === secondView)
+        provider.destroyView(surfaceId: surfaceId, view: secondView)
+        XCTAssertNil(provider.pdfView(for: surfaceId))
+        #endif
+    }
+
     func testSurfaceProducerHelpersAndIdentifiers() {
         #if canImport(CapgoNativeSurfaceCore) || canImport(CapgoCapacitorNativeSurface)
         let producer = PdfViewerSurfaceProducer()

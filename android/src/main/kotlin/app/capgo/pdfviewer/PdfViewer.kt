@@ -12,6 +12,9 @@ import java.net.URL
 import android.util.Base64
 
 internal object PdfViewerHelpers {
+    /** 96 MB of ARGB_8888 pixels, just under the platform's drawing limit. */
+    private const val MAX_PAGE_BITMAP_PIXELS = 24.0 * 1024 * 1024
+
     fun inferSourceType(source: String, sourceType: String?): String {
         if (!sourceType.isNullOrBlank()) {
             return sourceType
@@ -57,6 +60,29 @@ internal object PdfViewerHelpers {
         val height = pageHeights[index]
         val fraction = if (height > 0f) ((scrollY - pageOffsets[index]) / height).coerceIn(0f, 1f) else 0f
         return index to fraction
+    }
+
+    /**
+     * Page step for a fling in single-page mode, along its dominant axis: `1` (next) for a swipe left or up,
+     * `-1` (previous) for a swipe right or down, `0` when there is no direction.
+     */
+    fun pageSwipeStep(velocityX: Float, velocityY: Float): Int {
+        val velocity = if (kotlin.math.abs(velocityX) >= kotlin.math.abs(velocityY)) velocityX else velocityY
+        return when {
+            velocity < 0f -> 1
+            velocity > 0f -> -1
+            else -> 0
+        }
+    }
+
+    /**
+     * Bitmap size for a page laid out at [width] x [height] px. Large zoomed pages are rendered smaller (and
+     * scaled up when drawn) because Android refuses to draw bitmaps over about 100 MB.
+     */
+    fun renderSize(width: Float, height: Float): Pair<Int, Int> {
+        val pixels = width.toDouble() * height.toDouble()
+        val down = if (pixels > MAX_PAGE_BITMAP_PIXELS) kotlin.math.sqrt(MAX_PAGE_BITMAP_PIXELS / pixels) else 1.0
+        return (width * down).toInt().coerceAtLeast(1) to (height * down).toInt().coerceAtLeast(1)
     }
 
     /** Inverse of [scrollAnchor] for a new layout. */

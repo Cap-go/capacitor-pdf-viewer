@@ -18,6 +18,10 @@ buildscript {
 
 apply plugin: 'com.android.library'
 
+// Capacitor only adds Gradle projects for plugins the app depends on directly. Apps that do not install
+// @capgo/capacitor-native-surface themselves still build, without the PdfViewerSurface integration.
+def nativeSurfaceProject = rootProject.findProject(':capgo-capacitor-native-surface')
+
 android {
     namespace = "app.capgo.pdfviewer"
     compileSdk = rootProject.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 37
@@ -30,6 +34,11 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    sourceSets {
+        main {
+            kotlin.srcDir nativeSurfaceProject != null ? 'src/nativeSurface/kotlin' : 'src/noNativeSurface/kotlin'
         }
     }
     lint {
@@ -53,7 +62,9 @@ repositories {
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
     implementation project(':capacitor-android')
-    implementation project(':capgo-capacitor-native-surface')
+    if (nativeSurfaceProject != null) {
+        implementation nativeSurfaceProject
+    }
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.core:core:$androidxCoreVersion"
     implementation "io.legere:pdfiumandroid:1.0.20"

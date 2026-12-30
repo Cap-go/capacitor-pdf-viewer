@@ -11,7 +11,7 @@ import type { PdfScrollMode, PdfSourceType } from './definitions';
 /**
  * Rendering mode for {@link PdfViewerSurface}.
  *
- * - `'canvas'` (Mode A): Streams live native PDF pages rendered via PDFKit (iOS) / `PdfRenderer` (Android)
+ * - `'canvas'` (Mode A): Streams live native PDF pages rendered via PDFKit (iOS) / Pdfium (Android)
  *   into a DOM `<canvas>` with pan, pinch-to-zoom, and full CSS compositing.
  * - `'same-layer'` (Mode B): Mounts a genuine `PDFView` (iOS) / `PdfViewerView` (Android)
  *   via `@capgo/capacitor-native-surface`'s `NativeViewController`.
@@ -209,6 +209,20 @@ function buildNativeOptions(options: PdfViewerSurfaceOptions): Record<string, st
 }
 
 /**
+ * Whether the canvas was handed to a worker with `transferControlToOffscreen()`. That is permanent: the
+ * element can never be rendered to or transferred again, and the only trace is that resizing it throws.
+ */
+function isTransferredCanvas(canvas: HTMLCanvasElement): boolean {
+  try {
+    const { width } = canvas;
+    canvas.width = width;
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * High-level helper integrating `@capgo/capacitor-pdf-viewer` with `@capgo/capacitor-native-surface`.
  *
  * Supports:
@@ -225,6 +239,8 @@ export class PdfViewerSurface {
   private client: NativeSurfaceClient | null = null;
   private viewController: NativeViewController | null = null;
   private managedCanvas: HTMLCanvasElement | null = null;
+  private replacedCanvas: HTMLCanvasElement | null = null;
+  private pendingOperation: Promise<void> | null = null;
 
   constructor(element: HTMLCanvasElement | HTMLElement, options: PdfViewerSurfaceOptions = {}) {
     this.element = element;
@@ -235,12 +251,50 @@ export class PdfViewerSurface {
 
   /**
    * Starts the Mode A GPU-to-Canvas PDF stream or mounts the Mode B native PDF view.
+   *
+   * If startup fails, everything it created is released and `start()` can be called again.
+   *
+   * With worker decoding, a canvas can only be used for one stream. When you restart on your own `<canvas>`,
+   * a copy without your event listeners takes its place in the DOM until `stop()` puts the original back.
+   * Pass a container element instead if you need stable listeners.
    */
   public async start(): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.client || this.viewController) return;
+      try {
+        await this.startSurface();
+      } catch (error) {
+        await this.release().catch(() => undefined);
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * Stops the active Mode A stream or unmounts the Mode B native PDF view.
+   *
+   * If a `start()` is still pending, waits for it to settle first.
+   */
+  public async stop(): Promise<void> {
+    return this.enqueue(() => this.release());
+  }
+
+  /** Runs lifecycle operations one at a time, immediately when none is pending. */
+  private enqueue(operation: () => Promise<void>): Promise<void> {
+    const run = this.pendingOperation ? this.pendingOperation.then(operation) : operation();
+    const settled = run
+      .catch(() => undefined)
+      .then(() => {
+        if (this.pendingOperation === settled) this.pendingOperation = null;
+      });
+    this.pendingOperation = settled;
+    return run;
+  }
+
+  private async startSurface(): Promise<void> {
     const nativeOptions = buildNativeOptions(this.options);
 
     if (this.mode === 'same-layer') {
-      if (this.viewController) return;
       this.viewController = new NativeViewController(this.element, {
         surfaceId: this.surfaceId,
         viewType: 'pdf-viewer-view',
@@ -252,7 +306,6 @@ export class PdfViewerSurface {
       return;
     }
 
-    if (this.client) return;
     const canvas = this.resolveCanvasElement();
     this.client = new NativeSurfaceClient(canvas, {
       surfaceId: this.surfaceId,
@@ -271,20 +324,18 @@ export class PdfViewerSurface {
     await this.client.start();
   }
 
-  /**
-   * Stops the active Mode A stream or unmounts the Mode B native PDF view.
-   */
-  public async stop(): Promise<void> {
-    if (this.client) {
-      await this.client.stop();
+  private async release(): Promise<void> {
+    try {
+      await this.client?.stop();
+      await this.viewController?.unmount();
+    } finally {
       this.client = null;
-    }
-    if (this.viewController) {
-      await this.viewController.unmount();
       this.viewController = null;
-    }
-    if (this.managedCanvas) {
-      this.managedCanvas.remove();
+      if (this.replacedCanvas) {
+        this.managedCanvas?.replaceWith(this.replacedCanvas);
+        this.replacedCanvas = null;
+      }
+      this.managedCanvas?.remove();
       this.managedCanvas = null;
     }
   }
@@ -364,7 +415,13 @@ export class PdfViewerSurface {
 
   private resolveCanvasElement(): HTMLCanvasElement {
     if (this.element.tagName.toLowerCase() === 'canvas') {
-      return this.element as HTMLCanvasElement;
+      const original = this.element as HTMLCanvasElement;
+      if (!isTransferredCanvas(original)) return original;
+      const replacement = original.cloneNode(false) as HTMLCanvasElement;
+      original.replaceWith(replacement);
+      this.replacedCanvas = original;
+      this.managedCanvas = replacement;
+      return replacement;
     }
     const canvas = document.createElement('canvas');
     canvas.style.display = 'block';

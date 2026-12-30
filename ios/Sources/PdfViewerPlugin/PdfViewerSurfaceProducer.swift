@@ -22,7 +22,12 @@ public final class PdfViewerSurfaceProducer: NSObject, NativeSurfaceProducer {
 
     private weak var sink: NativeSurfaceSink?
     private let renderQueue = DispatchQueue(label: "capgo.pdfviewer.surface.render", qos: .userInteractive)
-    private let loadQueue = DispatchQueue(label: "capgo.pdfviewer.surface.load", qos: .userInitiated)
+    /// Concurrent so a replacement load does not wait for the download it supersedes.
+    private let loadQueue = DispatchQueue(
+        label: "capgo.pdfviewer.surface.load",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
     private var heartbeatTimer: Timer?
 
     private var viewportSize = CGSize(width: 640, height: 480)
@@ -60,8 +65,9 @@ public final class PdfViewerSurfaceProducer: NSObject, NativeSurfaceProducer {
     }
 
     public func stop() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+        // Strong capture: the session drops the producer right after `stop()`, and the run loop would keep
+        // the heartbeat timer scheduled if the producer were gone before this runs.
+        DispatchQueue.main.async {
             self.sink = nil
             self.loadGeneration += 1
             self.heartbeatTimer?.invalidate()

@@ -36,6 +36,9 @@ class PdfViewerView @JvmOverloads constructor(
 
     var listener: Listener? = null
 
+    /** Upper bound applied to [setZoom] and pinch gestures. */
+    var maxZoom = DEFAULT_MAX_ZOOM
+
     private var document: PdfDocument? = null
     private var pageCount = 0
     private var continuous = true
@@ -51,7 +54,8 @@ class PdfViewerView @JvmOverloads constructor(
     private var contentHeight = 0f
     private val bitmaps = mutableMapOf<Int, Bitmap>()
     private val links = mutableListOf<PageLink>()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var multiTouchGesture = false
     private val scroller = OverScroller(context)
     private val density = resources.displayMetrics.density
 
@@ -59,7 +63,7 @@ class PdfViewerView @JvmOverloads constructor(
         context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                userScale = (userScale * detector.scaleFactor).coerceIn(0.5f, 4f)
+                userScale = (userScale * detector.scaleFactor).coerceIn(MIN_ZOOM, maxZoom)
                 rebuildLayout()
                 invalidate()
                 return true
@@ -99,7 +103,14 @@ class PdfViewerView @JvmOverloads constructor(
                 velocityX: Float,
                 velocityY: Float,
             ): Boolean {
-                if (!continuous) return false
+                if (!continuous) {
+                    if (multiTouchGesture) return false
+                    when (PdfViewerHelpers.pageSwipeStep(velocityX, velocityY)) {
+                        1 -> nextPage()
+                        -1 -> previousPage()
+                    }
+                    return true
+                }
                 scroller.fling(
                     0,
                     scrollY.toInt(),
@@ -150,7 +161,7 @@ class PdfViewerView @JvmOverloads constructor(
     }
 
     fun setZoom(scale: Float) {
-        userScale = scale.coerceIn(0.5f, 4f)
+        userScale = scale.coerceIn(MIN_ZOOM, maxZoom)
         rebuildLayout()
         invalidate()
         emitZoom()
@@ -210,6 +221,10 @@ class PdfViewerView @JvmOverloads constructor(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> multiTouchGesture = false
+            MotionEvent.ACTION_POINTER_DOWN -> multiTouchGesture = true
+        }
         scaleDetector.onTouchEvent(event)
         gestureDetector.onTouchEvent(event)
         return true
@@ -221,7 +236,8 @@ class PdfViewerView @JvmOverloads constructor(
             bitmaps[index]
         } ?: return
         val left = ((width - pageWidths[index]) / 2f).coerceAtLeast(0f)
-        canvas.drawBitmap(bitmap, left, top, paint)
+        val target = RectF(left, top, left + max(1f, pageWidths[index]), top + max(1f, pageHeights[index]))
+        canvas.drawBitmap(bitmap, null, target, paint)
     }
 
     private fun readPageMetrics() {
@@ -289,8 +305,7 @@ class PdfViewerView @JvmOverloads constructor(
     private fun renderPage(index: Int) {
         if (bitmaps.containsKey(index)) return
         val doc = document ?: return
-        val w = max(1, pageWidths[index].toInt())
-        val h = max(1, pageHeights[index].toInt())
+        val (w, h) = PdfViewerHelpers.renderSize(pageWidths[index], pageHeights[index])
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.WHITE)
         doc.openPage(index).use { page ->
@@ -361,4 +376,9 @@ class PdfViewerView @JvmOverloads constructor(
     private fun maxScroll(): Float = max(0f, contentHeight - height)
 
     private fun pageGap(): Float = 8f * density
+
+    companion object {
+        private const val MIN_ZOOM = 0.5f
+        private const val DEFAULT_MAX_ZOOM = 4f
+    }
 }

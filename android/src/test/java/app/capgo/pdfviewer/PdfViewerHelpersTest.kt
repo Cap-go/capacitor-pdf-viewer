@@ -1,7 +1,11 @@
 package app.capgo.pdfviewer
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.nio.file.Files
 
 class PdfViewerHelpersTest {
     @Test
@@ -101,6 +105,44 @@ class PdfViewerHelpersTest {
     fun oneBasedPage() {
         assertEquals(1, PdfViewerHelpers.oneBasedPage(0, 3))
         assertEquals(3, PdfViewerHelpers.oneBasedPage(2, 3))
+    }
+
+    @Test
+    fun pageSwipeStep_followsDominantAxis() {
+        assertEquals(1, PdfViewerHelpers.pageSwipeStep(-900f, 200f))
+        assertEquals(-1, PdfViewerHelpers.pageSwipeStep(900f, -200f))
+        assertEquals(1, PdfViewerHelpers.pageSwipeStep(100f, -900f))
+        assertEquals(-1, PdfViewerHelpers.pageSwipeStep(-100f, 900f))
+        assertEquals(0, PdfViewerHelpers.pageSwipeStep(0f, 0f))
+    }
+
+    @Test
+    fun renderSize_capsOnlyOversizedPages() {
+        assertEquals(1080 to 1527, PdfViewerHelpers.renderSize(1080f, 1527f))
+        // 1080px wide A4 page at 6x zoom.
+        val (w, h) = PdfViewerHelpers.renderSize(6480f, 9165f)
+        assertTrue(w.toLong() * h * 4 < 100L * 1024 * 1024)
+        assertEquals(6480f / 9165f, w.toFloat() / h, 0.001f)
+        assertEquals(1 to 1, PdfViewerHelpers.renderSize(0f, 0f))
+    }
+
+    @Test
+    fun surfaceProducer_deletesTempFileWhenWriteFails() {
+        val dir = Files.createTempDirectory("pdf-surface-test").toFile()
+        try {
+            assertThrows(IOException::class.java) {
+                PdfViewerSurfaceProducer.writeTempFile(dir) { output ->
+                    output.write(1)
+                    throw IOException("connection lost")
+                }
+            }
+            assertEquals(0, dir.listFiles()?.size)
+
+            val file = PdfViewerSurfaceProducer.writeTempFile(dir) { it.write(byteArrayOf(1, 2)) }
+            assertEquals(2L, file.length())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test

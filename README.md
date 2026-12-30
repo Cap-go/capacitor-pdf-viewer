@@ -89,6 +89,8 @@ Capacitor 9 needs Node.js 24+, iOS 16+ (Xcode 27) and Android minSdk 26 / compil
 
 No plugin API was removed: the JavaScript API of v9 is the same as v8.
 
+If you use `PdfViewerSurface`, or your iOS project uses CocoaPods, also install `@capgo/capacitor-native-surface` in your app (see [Native Surface](#native-surface-capgocapacitor-native-surface)).
+
 ## Foldables, tablets and split screen
 
 The viewer keeps its layout, current page and zoom when the device folds, unfolds or the window resizes. For an edge-to-edge page, add `viewport-fit=cover` to your viewport meta tag and keep your own controls clear of the screen edges with `env(safe-area-inset-*)` padding.
@@ -109,6 +111,15 @@ With Bun:
 bun add @capgo/capacitor-pdf-viewer
 bunx cap sync
 ```
+
+`PdfViewerSurface` also needs `@capgo/capacitor-native-surface` as a **direct** dependency of your app, because Capacitor only registers plugins listed in the app's own `package.json`:
+
+```bash
+npm i @capgo/capacitor-native-surface
+npx cap sync
+```
+
+Without it, Android and iOS (Swift Package Manager) apps still build and `PdfViewer` works as usual, but `PdfViewerSurface.start()` rejects. iOS projects that use CocoaPods must install it in every case, since the podspec depends on it.
 
 ## iOS setup
 
@@ -269,10 +280,10 @@ See **`example-app/`** (button **Custom UI (toBack)**) for a working demo.
 
 ## Native Surface (`@capgo/capacitor-native-surface`)
 
-Use `PdfViewerSurface` to embed the native PDF viewer inside normal DOM layout with CSS z-index, transforms, and scroll participation via `@capgo/capacitor-native-surface`:
+Use `PdfViewerSurface` to embed the native PDF viewer inside normal DOM layout with CSS z-index, transforms, and scroll participation via `@capgo/capacitor-native-surface`, which your app must [install directly](#install):
 
-- **Mode A (`mode: 'canvas'`, `producer: 'pdf-viewer'`)**: streams hardware-encoded native PDF frames (PDFKit on iOS, `PdfRenderer` on Android) directly into a `<canvas>` with pan drag, pinch-to-zoom, `setPage`, `nextPage`, `prevPage`, `setZoom`, and `load`.
-- **Mode B (`mode: 'same-layer'`, `viewType: 'pdf-viewer-view'`)**: mounts a genuine native `PDFView` (iOS) / `PdfViewerView` (Android) synchronized to a DOM element.
+- **Mode A (`mode: 'canvas'`, `producer: 'pdf-viewer'`)**: streams hardware-encoded native PDF frames (PDFKit on iOS, Pdfium on Android) directly into a `<canvas>` with pan drag, pinch-to-zoom, `setPage`, `nextPage`, `prevPage`, `setZoom`, and `load`.
+- **Mode B (`mode: 'same-layer'`, `viewType: 'pdf-viewer-view'`)**: mounts a genuine native `PDFView` (iOS) / `PdfViewerView` (Android) synchronized to a DOM element. With `scrollMode: 'single'`, users swipe between pages; `setPage`, `setZoom`, `load` and the other commands only apply to Mode A.
 
 ```typescript
 import { PdfViewerSurface } from '@capgo/capacitor-pdf-viewer';
@@ -285,10 +296,25 @@ const surface = new PdfViewerSurface(document.querySelector('canvas')!, {
   zoom: 1,
 });
 await surface.start();
+
+// start() and load() return before the document is ready, and page commands do nothing until it is.
+async function waitForDocument() {
+  for (;;) {
+    const { result } = await surface.sendCommand('getState');
+    if (result?.loaded) return;
+    if (result?.status !== 'Loading PDF…') throw new Error(String(result?.status ?? 'PDF surface is not running'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+await waitForDocument();
 await surface.nextPage();
 await surface.setZoom(1.5);
-await surface.load({ source: '/path/on/device/other.pdf', page: 2 });
-await surface.stop();
+
+// Call this when the view goes away. It cancels a document that is still loading.
+async function onDestroy() {
+  await surface.stop();
+}
 
 // Mode B: genuine native PDFView / PdfViewerView same-layer host
 const nativeView = new PdfViewerSurface(document.getElementById('pdf-slot')!, {

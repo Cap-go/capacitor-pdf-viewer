@@ -28,7 +28,7 @@ class PdfViewerNativeViewProvider private constructor() : NativeViewProvider {
     private val activeEntries = ConcurrentHashMap<String, ActiveEntry>()
 
     override fun createView(context: Context, surfaceId: String, options: Map<String, String>): View {
-        val pdfView = PdfViewerView(context)
+        val pdfView = PdfViewerView(context).apply { maxZoom = PdfViewerSurfaceProducer.MAX_ZOOM }
         val entry = ActiveEntry(pdfView)
         activeEntries.put(surfaceId, entry)?.let { previous ->
             previous.generation.incrementAndGet()

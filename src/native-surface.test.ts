@@ -124,6 +124,102 @@ describe('PdfViewerSurface', () => {
     expect(clientStop).toHaveBeenCalledTimes(1);
   });
 
+  test('releases a failed start so it can be retried', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const failure = new Error('encoder unavailable');
+
+    clientStart.mockImplementationOnce(async () => {
+      throw failure;
+    });
+    const canvasSurface = new PdfViewerSurface(container);
+    expect(await canvasSurface.start().catch((error: unknown) => error)).toBe(failure);
+    expect(clientStop).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('canvas')).toBeNull();
+    await canvasSurface.start();
+    expect(clientStart).toHaveBeenCalledTimes(2);
+    expect(container.querySelectorAll('canvas')).toHaveLength(1);
+    await canvasSurface.stop();
+
+    viewMount.mockImplementationOnce(async () => {
+      throw failure;
+    });
+    const viewSurface = new PdfViewerSurface(container, { mode: 'same-layer' });
+    expect(await viewSurface.start().catch((error: unknown) => error)).toBe(failure);
+    expect(viewUnmount).toHaveBeenCalledTimes(1);
+    await viewSurface.start();
+    expect(viewMount).toHaveBeenCalledTimes(2);
+    await viewSurface.stop();
+  });
+
+  test('stop waits for a pending start before releasing it', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const calls: string[] = [];
+    let finishStart = (): void => undefined;
+    clientStart.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        finishStart = resolve;
+      });
+      calls.push('started');
+    });
+    clientStop.mockImplementationOnce(async () => {
+      calls.push('stopped');
+    });
+
+    const surface = new PdfViewerSurface(container);
+    const started = surface.start();
+    // Commands sent right after start() still reach the client.
+    await surface.sendCommand('redraw');
+    expect(clientSendCommand).toHaveBeenCalledTimes(1);
+
+    const stopped = surface.stop();
+    const restarted = surface.start();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(clientStop).not.toHaveBeenCalled();
+
+    finishStart();
+    await Promise.all([started, stopped, restarted]);
+    expect(calls).toEqual(['started', 'stopped']);
+    expect(clientStart).toHaveBeenCalledTimes(2);
+    expect(container.querySelectorAll('canvas')).toHaveLength(1);
+
+    await surface.stop();
+    expect(container.querySelector('canvas')).toBeNull();
+  });
+
+  test('replaces a transferred caller canvas on restart and restores it on stop', async () => {
+    const container = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    canvas.id = 'pdf';
+    container.appendChild(canvas);
+    document.body.appendChild(container);
+
+    const surface = new PdfViewerSurface(canvas);
+    await surface.start();
+    expect(capturedClientCalls[0].canvas).toBe(canvas);
+    // Browsers throw when a canvas is resized after transferControlToOffscreen().
+    Object.defineProperty(canvas, 'width', {
+      get: () => 300,
+      set: () => {
+        throw new Error('InvalidStateError');
+      },
+    });
+    await surface.stop();
+    expect(container.firstChild).toBe(canvas);
+
+    await surface.start();
+    const replacement = capturedClientCalls[1].canvas;
+    expect(replacement).not.toBe(canvas);
+    expect(replacement.id).toBe('pdf');
+    expect(container.childNodes).toHaveLength(1);
+    expect(container.firstChild).toBe(replacement);
+
+    await surface.stop();
+    expect(container.childNodes).toHaveLength(1);
+    expect(container.firstChild).toBe(canvas);
+  });
+
   test('starts Mode B same-layer view with pdf-viewer-view provider', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);

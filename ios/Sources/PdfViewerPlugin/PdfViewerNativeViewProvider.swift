@@ -17,8 +17,15 @@ public final class PdfViewerNativeViewProvider: NativeViewProvider {
 
     public let viewType = "pdf-viewer-view"
     @MainActor private var activeViews: [String: PDFView] = [:]
-    @MainActor private var loadGenerations: [String: Int] = [:]
-    private let loadQueue = DispatchQueue(label: "capgo.pdfviewer.nativeview.load", qos: .userInitiated)
+    @MainActor private(set) var loadGenerations: [String: Int] = [:]
+    /// Never reset, so a load started for a destroyed view cannot match a remount of the same `surfaceId`.
+    @MainActor private var lastGeneration = 0
+    /// Concurrent so a slow download for one surface does not hold back the others.
+    private let loadQueue = DispatchQueue(
+        label: "capgo.pdfviewer.nativeview.load",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
 
     private init() {}
 
@@ -34,6 +41,7 @@ public final class PdfViewerNativeViewProvider: NativeViewProvider {
         pdfView.backgroundColor = .systemBackground
 
         activeViews[surfaceId] = pdfView
+        loadGenerations.removeValue(forKey: surfaceId)
         if let source = options["source"], !source.isEmpty {
             load(surfaceId: surfaceId, options: options)
         }
@@ -42,9 +50,10 @@ public final class PdfViewerNativeViewProvider: NativeViewProvider {
 
     @MainActor
     public func destroyView(surfaceId: String, view: UIView) {
-        loadGenerations[surfaceId] = (loadGenerations[surfaceId] ?? 0) + 1
-        loadGenerations.removeValue(forKey: surfaceId)
-        activeViews.removeValue(forKey: surfaceId)
+        if activeViews[surfaceId] === view {
+            loadGenerations.removeValue(forKey: surfaceId)
+            activeViews.removeValue(forKey: surfaceId)
+        }
         if let pdfView = view as? PDFView {
             pdfView.document = nil
         }
@@ -64,7 +73,8 @@ public final class PdfViewerNativeViewProvider: NativeViewProvider {
         let requestedPage = options["page"].flatMap(Int.init) ?? 1
         let requestedZoom = (options["zoom"] ?? options["scale"]).flatMap(Double.init)
 
-        let nextGeneration = (loadGenerations[surfaceId] ?? 0) + 1
+        lastGeneration += 1
+        let nextGeneration = lastGeneration
         loadGenerations[surfaceId] = nextGeneration
 
         loadQueue.async { [weak self] in

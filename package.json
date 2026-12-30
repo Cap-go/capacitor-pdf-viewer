@@ -8,6 +8,8 @@
   "unpkg": "dist/plugin.js",
   "files": [
     "android/src/main/",
+    "android/src/nativeSurface/",
+    "android/src/noNativeSurface/",
     "android/build.gradle",
     "dist/",
     "ios/Sources",
