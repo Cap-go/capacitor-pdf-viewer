@@ -1,6 +1,8 @@
 package app.capgo.pdfviewer
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import app.capgo.nativesurface.core.NativeViewProvider
 import io.legere.pdfiumandroid.PdfDocument
@@ -80,7 +82,7 @@ class PdfViewerNativeViewProvider private constructor() : NativeViewProvider {
             try {
                 val loader = PdfViewer(appContext)
                 val opened = loader.openDocument(source, sourceType, headers, password)
-                entry.view.post {
+                Handler(Looper.getMainLooper()).post {
                     if (activeEntries[surfaceId] !== entry || entry.generation.get() != generation) {
                         opened.close()
                         return@post
