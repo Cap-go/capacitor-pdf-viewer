@@ -58,7 +58,7 @@
     "changelog:ai": "node scripts/generate-ai-changelog.mjs"
   },
   "dependencies": {
-    "@capgo/capacitor-native-surface": "file:../capacitor-native-surface"
+    "@capgo/capacitor-native-surface": "^9.0.0"
   },
   "devDependencies": {
     "@capacitor/android": "^9.0.0",
