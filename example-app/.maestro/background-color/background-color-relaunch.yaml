@@ -1,0 +1,16 @@
+appId: app.capgo.pdfviewer
+---
+- stopApp
+- launchApp:
+    clearState: false
+- scrollUntilVisible:
+    element:
+      text: 'E2E relaunch default'
+    direction: DOWN
+    timeout: 90000
+    visibilityPercentage: 100
+- tapOn: 'E2E relaunch default'
+- extendedWaitUntil:
+    visible: 'E2E: relaunch default ok'
+    timeout: 90000
+- assertNotVisible: 'E2E: failed'

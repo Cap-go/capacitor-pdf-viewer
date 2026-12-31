@@ -70,6 +70,7 @@ class PdfViewerPlugin : Plugin() {
         val headers = stringMap(call.getObject("headers"))
         val nativeUi = call.getBoolean("nativeUi", mode != "underWebView") == true
         val requestedLayout = readLayout(call.getObject("layout"))
+        val backgroundColorHex = call.getString("backgroundColor")
 
         if (mode == "inline" && elementId.isNullOrBlank()) {
             val message = "elementId is required when mode is inline"
@@ -89,7 +90,17 @@ class PdfViewerPlugin : Plugin() {
                         return@runOnUiThread
                     }
                     try {
-                        present(opened, mode, elementId, page, scrollMode, nativeUi, requestedLayout, call)
+                        present(
+                            opened,
+                            mode,
+                            elementId,
+                            page,
+                            scrollMode,
+                            nativeUi,
+                            requestedLayout,
+                            backgroundColorHex,
+                            call,
+                        )
                     } catch (error: Exception) {
                         val owned = document === opened
                         dismiss(emitClose = false)
@@ -172,6 +183,44 @@ class PdfViewerPlugin : Plugin() {
         }
         bridge.activity.runOnUiThread {
             active.setZoom(scale)
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
+    fun getViewerBackgroundColor(call: PluginCall) {
+        val activeViewer = viewer
+        if (activeViewer == null || document == null) {
+            call.reject("No PDF is open")
+            return
+        }
+        bridge.activity.runOnUiThread {
+            val color = activeViewer.canvasBackgroundColor()
+            call.resolve(JSObject().put("color", PdfViewerHelpers.formatArgbHex(color)))
+        }
+    }
+
+    @PluginMethod
+    fun setBackgroundColor(call: PluginCall) {
+        val colorHex = call.getString("color")
+        val parsed = PdfViewerHelpers.parseArgbHex(colorHex)
+        if (parsed == null) {
+            call.reject("Invalid color; expected #RRGGBB or #AARRGGBB")
+            return
+        }
+        val activeViewer = viewer
+        val container = host
+        if (activeViewer == null || container == null || document == null) {
+            call.reject("No PDF is open")
+            return
+        }
+        bridge.activity.runOnUiThread {
+            activeViewer.setCanvasBackgroundColor(parsed)
+            if (!underWebView) {
+                // The canvas owns the requested color; painting the container too would composite a
+                // translucent color twice in the page gaps.
+                container.setBackgroundColor(Color.TRANSPARENT)
+            }
             call.resolve()
         }
     }
@@ -261,6 +310,7 @@ class PdfViewerPlugin : Plugin() {
         scrollMode: String,
         nativeUi: Boolean,
         requestedLayout: LayoutCss,
+        backgroundColorHex: String?,
         call: PluginCall,
     ) {
         dismiss(emitClose = false)
@@ -292,8 +342,18 @@ class PdfViewerPlugin : Plugin() {
             }
         }
 
+        val parsedBackground = PdfViewerHelpers.parseArgbHex(backgroundColorHex)
+        val canvasColor = parsedBackground ?: Color.BLACK
+
         val container = FrameLayout(context)
-        container.setBackgroundColor(if (underWebView) Color.TRANSPARENT else Color.BLACK)
+        container.setBackgroundColor(
+            when {
+                underWebView -> Color.TRANSPARENT
+                parsedBackground != null -> Color.TRANSPARENT
+                else -> Color.BLACK
+            },
+        )
+        pdfView.setCanvasBackgroundColor(canvasColor)
         container.addView(
             pdfView,
             FrameLayout.LayoutParams(
@@ -312,8 +372,11 @@ class PdfViewerPlugin : Plugin() {
         if (mode == "inline") {
             measureElement(elementId!!) { rect ->
                 if (rect == null) {
-                    opened.close()
-                    document = null
+                    // Drop the viewer that was never attached. A newer open() has already closed this document
+                    // and owns the current state, so leave that alone.
+                    if (document === opened) {
+                        dismiss(emitClose = false)
+                    }
                     val message = "Inline element not found"
                     notifyListeners("error", JSObject().put("message", message))
                     call.reject(message)
