@@ -17,10 +17,10 @@ if WORKSPACE="$RESULTS_DIR/maestro-workspace" bun - <<'JS'
     if (typeof node === "string") return inScreenshot && /e2e-(custom|default)-bg-open/.test(node);
     if (!node || typeof node !== "object") return false;
     return Object.entries(node).some(([key, value]) => {
-      if (key === "runFlow") return true;
+      if (key === "runFlow" || (key === "retry" && value?.file)) return true;
       if (key === "takeScreenshot") {
         const path = typeof value === "string" ? value : value?.path;
-        if (typeof path !== "string" || !path.trim()) return true;
+        if (typeof path !== "string" || !path.trim() || path.includes("${")) return true;
         return requiresChecks(value, true);
       }
       return requiresChecks(value, inScreenshot);
