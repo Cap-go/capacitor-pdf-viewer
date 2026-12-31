@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import {
   NativeSurfaceClient,
   NativeViewController,
@@ -132,7 +133,7 @@ export interface PdfViewerSurfaceOptions {
    * Automatically resize the Mode A `'canvas'` stream when the canvas element resizes (iOS only).
    *
    * On Android, `@capgo/capacitor-native-surface` keeps the stream at the size it was started with, so this
-   * option has no visible effect: after a rotation or another aspect ratio change, the canvas scales the old
+   * option is ignored (always off): after a rotation or another aspect ratio change, the canvas scales the old
    * frame size. Set `object-fit: contain` on your own `<canvas>` to avoid distortion (the canvas created inside
    * a container element already has it), and call `stop()` then `start()` to stream at the new size. Restarting
    * reopens the document, page and zoom from these options. Mode B `'same-layer'` resizes natively on both platforms.
@@ -322,7 +323,8 @@ export class PdfViewerSurface {
       bitrate: this.options.bitrate ?? 12_000_000,
       useWorker: this.options.useWorker,
       forwardInput: this.options.forwardInput,
-      autoResize: this.options.autoResize,
+      // Android keeps the stream at its start size, so resizing the decoder would stretch the PDF.
+      autoResize: Capacitor.getPlatform() === 'android' ? false : this.options.autoResize,
       options: nativeOptions,
       onTelemetry: this.options.onTelemetry,
       onError: this.options.onError,

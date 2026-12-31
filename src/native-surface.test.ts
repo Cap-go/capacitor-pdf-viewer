@@ -15,6 +15,9 @@ const viewSyncGeometry = mock(async (): Promise<void> => undefined);
 const capturedClientCalls: { canvas: HTMLCanvasElement; options: Record<string, unknown> }[] = [];
 const capturedViewCalls: { element: HTMLElement; options: Record<string, unknown> }[] = [];
 
+let platform = 'ios';
+mock.module('@capacitor/core', () => ({ Capacitor: { getPlatform: () => platform } }));
+
 mock.module('@capgo/capacitor-native-surface', () => ({
   NativeSurfaceClient: class MockNativeSurfaceClient {
     public readonly surfaceId: string;
@@ -122,6 +125,20 @@ describe('PdfViewerSurface', () => {
 
     await surface.stop();
     expect(clientStop).toHaveBeenCalledTimes(1);
+  });
+
+  test('turns decoder auto-resize off on Android only', async () => {
+    const canvas = document.createElement('canvas');
+    document.body.appendChild(canvas);
+    try {
+      platform = 'android';
+      await new PdfViewerSurface(canvas, { mode: 'canvas', source: 'a.pdf', autoResize: true }).start();
+      platform = 'ios';
+      await new PdfViewerSurface(canvas, { mode: 'canvas', source: 'a.pdf', autoResize: true }).start();
+    } finally {
+      platform = 'ios';
+    }
+    expect(capturedClientCalls.map((call) => call.options.autoResize)).toEqual([false, true]);
   });
 
   test('releases a failed start so it can be retried', async () => {
