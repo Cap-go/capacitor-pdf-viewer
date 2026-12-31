@@ -24,6 +24,7 @@ struct PdfOpenRequest {
     let scrollMode: String
     let nativeUi: Bool
     let layout: PdfLayoutCss
+    let backgroundColorHex: String?
 }
 
 final class PdfViewerSession: NSObject, PDFViewDelegate {
@@ -47,6 +48,8 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
   private var webViewWasOpaque = true
   private var isHiddenLayer = false
   private var touchRouter: PdfWebViewTouchRouter?
+    private var customBackgroundColor: UIColor?
+    private weak var closeButton: UIButton?
     /// Watches the WebView's host so an inline viewer follows its element after a rotation or fold.
     private var webViewSizeObserver: PdfSizeTrackingView?
     private var inlineElementId: String?
@@ -77,7 +80,13 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         view.usePageViewController(request.scrollMode == "single", withViewOptions: nil)
         view.document = request.document
         view.delegate = self
-        view.backgroundColor = request.mode == "underWebView" ? .clear : .systemBackground
+        if let parsed = PdfViewer.color(fromHex: request.backgroundColorHex) {
+            customBackgroundColor = parsed
+            view.backgroundColor = parsed
+        } else {
+            customBackgroundColor = nil
+            view.backgroundColor = request.mode == "underWebView" ? .clear : .systemBackground
+        }
 
         let index = PdfViewer.pageIndex(fromOneBased: request.page, pageCount: request.document.pageCount)
         if let target = request.document.page(at: index) {
@@ -95,12 +104,17 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
 
         if request.mode == "inline" {
             guard let elementId = request.elementId else {
+                dismiss(emitClose: false)
                 call.reject(PdfViewerError.missingElementId.localizedDescription)
                 return
             }
             measureElement(elementId) { [weak self] rect in
                 guard let self else { return }
                 guard let rect else {
+                    // Drop the viewer that was never attached, unless a newer open() already replaced it.
+                    if self.pdfView === view {
+                        self.dismiss(emitClose: false)
+                    }
                     let message = PdfViewerError.elementNotFound.localizedDescription
                     self.plugin?.notifyListeners("error", data: ["message": message])
                     call.reject(message)
@@ -116,6 +130,48 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
             attachFullscreen(host: host, showNativeUi: request.nativeUi)
             finishOpen(call: call, document: request.document, pdfView: view)
         }
+    }
+
+    func setBackgroundColor(_ hex: String, call: CAPPluginCall) {
+        guard let pdfView else {
+            call.reject("No PDF is open")
+            return
+        }
+        guard let color = PdfViewer.color(fromHex: hex) else {
+            call.reject("Invalid color; expected #RRGGBB or #AARRGGBB")
+            return
+        }
+        customBackgroundColor = color
+        if let controller = fullscreenController {
+            controller.view.backgroundColor = color
+        }
+        if let closeButton {
+            PdfCloseButtonStyle.apply(to: closeButton)
+        }
+        applyPdfRegionBackground(to: pdfView)
+        call.resolve()
+    }
+
+    /// Paint the custom color on one layer only. In fullscreen the shell view already shows it behind the PDF view, so a
+    /// translucent color on both would composite twice in the page margins; the PDF view stays clear there instead.
+    private func applyPdfRegionBackground(to pdfView: PDFView) {
+        guard let color = customBackgroundColor else { return }
+        var alpha: CGFloat = 1
+        color.getRed(nil, green: nil, blue: nil, alpha: &alpha)
+        pdfView.backgroundColor = fullscreenController != nil && alpha < 1 ? .clear : color
+    }
+
+    func getViewerBackgroundColor(call: CAPPluginCall) {
+        guard let pdfView else {
+            call.reject("No PDF is open")
+            return
+        }
+        // Report the color the plugin applied (the PDF view may be clear while the fullscreen shell paints it), and
+        // resolve dynamic defaults such as .systemBackground with the view's own traits, not the ambient ones.
+        let color = (customBackgroundColor ?? pdfView.backgroundColor ?? .clear)
+            .resolvedColor(with: pdfView.traitCollection)
+        let hex = PdfViewer.hexString(from: color)
+        call.resolve(["color": hex])
     }
 
     func goToPage(_ pageNumber: Int, call: CAPPluginCall) {
@@ -282,6 +338,7 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         isInline = false
         isUnderWebView = false
         isHiddenLayer = false
+        customBackgroundColor = nil
 
         if emitClose {
             plugin?.notifyListeners("close", data: [:])
@@ -320,7 +377,7 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
     private func attachFullscreen(host: PdfSizeTrackingView, showNativeUi: Bool) {
         guard let hostController else { return }
         let controller = PdfFullscreenViewController()
-        controller.view.backgroundColor = .systemBackground
+        controller.view.backgroundColor = customBackgroundColor ?? .systemBackground
         host.translatesAutoresizingMaskIntoConstraints = false
         controller.view.addSubview(host)
 
@@ -333,6 +390,10 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
             closeButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .body)
             closeButton.titleLabel?.adjustsFontForContentSizeCategory = true
             closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+            if customBackgroundColor != nil {
+                PdfCloseButtonStyle.apply(to: closeButton)
+            }
+            self.closeButton = closeButton
             closeButton.translatesAutoresizingMaskIntoConstraints = false
             controller.view.addSubview(closeButton)
             let safeArea = controller.view.safeAreaLayoutGuide
@@ -361,6 +422,9 @@ final class PdfViewerSession: NSObject, PDFViewDelegate {
         controller.modalPresentationStyle = .fullScreen
         hostController.present(controller, animated: true)
         fullscreenController = controller
+        if let pdfView {
+            applyPdfRegionBackground(to: pdfView)
+        }
         containerView = controller.view
     }
 

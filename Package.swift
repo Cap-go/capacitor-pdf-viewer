@@ -21,7 +21,10 @@ let package = Package(
             path: "ios/Sources/PdfViewerPlugin"),
         .testTarget(
             name: "PdfViewerPluginTests",
-            dependencies: ["PdfViewerPlugin"],
+            dependencies: [
+                "PdfViewerPlugin",
+                .product(name: "Capacitor", package: "capacitor")
+            ],
             path: "ios/Tests/PdfViewerPluginTests")
     ]
 )

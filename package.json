@@ -40,7 +40,8 @@
     "verify:ios": "xcodebuild -scheme CapgoCapacitorPdfViewer -destination generic/platform=iOS",
     "verify:android": "cd android && ./gradlew clean build test && cd ..",
     "verify:web": "bun run build && tsc --noEmit -p tsconfig.test.json && bun run test:web",
-    "test:web": "bun test --preload ./src/test-dom-setup.ts src/*.test.ts",
+    "test:web": "bun test --preload ./src/test-dom-setup.ts src/*.test.ts && bun test ./scripts/maestro/maestro-scripts.test.mjs",
+    "test:chromium": "node scripts/test-inline-background.mjs",
     "lint": "bun run eslint && bun run prettier -- --check && bun run swiftlint -- lint",
     "fmt": "bun run eslint -- --fix && bun run prettier -- --write && bun run swiftlint -- --fix --format",
     "eslint": "eslint \"**/*.ts\"",
@@ -55,7 +56,9 @@
     "check:cap9-deprecated": "node scripts/check-cap9-deprecated.mjs",
     "example:install": "cd example-app && bun install --frozen-lockfile",
     "example:build": "bun run build && cd example-app && bun install --frozen-lockfile && bun run build",
-    "changelog:ai": "node scripts/generate-ai-changelog.mjs"
+    "changelog:ai": "node scripts/generate-ai-changelog.mjs",
+    "test:maestro:android": "./scripts/test-maestro-android.sh",
+    "test:maestro:ios": "./scripts/test-maestro-ios.sh"
   },
   "devDependencies": {
     "@capacitor/android": "^9.0.0",
@@ -73,6 +76,8 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-import": "^2.32.0",
     "husky": "^9.1.7",
+    "playwright-core": "1.66.1",
+    "pngjs": "^7.0.0",
     "prettier": "^3.8.3",
     "prettier-plugin-java": "^2.9.2",
     "prettier-pretty-check": "^0.2.0",

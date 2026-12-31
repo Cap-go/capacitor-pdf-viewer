@@ -379,4 +379,253 @@ describe('PdfViewerWeb', () => {
     });
     await expect(viewer.setZoom({ scale: 1.5 })).resolves.toBeUndefined();
   });
+
+  it('applies backgroundColor on open and setBackgroundColor while open', async () => {
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'fullscreen',
+      backgroundColor: '#223344',
+    });
+    const frame = document.querySelector('iframe[title="PDF Viewer"]') as HTMLIFrameElement;
+    const host = frame.parentElement?.parentElement ?? frame.parentElement;
+    expect(frame.style.background).toBe('transparent');
+    expect(host?.style.background).toBe('#223344');
+    await viewer.setBackgroundColor({ color: '#aabbcc' });
+    expect(frame.style.background).toBe('transparent');
+    expect(host?.style.background).toBe('#aabbcc');
+  });
+
+  for (const mode of ['inline', 'fullscreen'] as const) {
+    it(`paints translucent colors once in ${mode} mode on open and update`, async () => {
+      const host = document.createElement('div');
+      host.id = 'inline-alpha';
+      document.body.appendChild(host);
+      const options = { source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode, elementId: host.id } as const;
+      const checkColor = async () => {
+        const layer =
+          mode === 'inline' ? host.querySelector('div') : document.querySelector<HTMLElement>('[role="dialog"]');
+        expect(layer?.style.background).toBe('#00000080');
+        expect(document.querySelector('iframe')?.style.background).toBe('transparent');
+        await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#80000000' });
+      };
+      await viewer.open({ ...options, backgroundColor: '#80000000' });
+      await checkColor();
+      await viewer.close();
+      await viewer.open(options);
+      await viewer.setBackgroundColor({ color: '#80000000' });
+      await checkColor();
+    });
+  }
+
+  it('restores inline position and priority unless the application replaces them', async () => {
+    const host = document.createElement('div');
+    host.id = 'inline-position';
+    document.body.appendChild(host);
+    const options = { source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'inline', elementId: host.id } as const;
+    host.style.setProperty('position', 'static', 'important');
+    await viewer.open(options);
+    expect(host.style.position).toBe('relative');
+    await viewer.close();
+    expect(host.style.position).toBe('static');
+    expect(host.style.getPropertyPriority('position')).toBe('important');
+    await viewer.open(options);
+    host.style.position = 'absolute';
+    await viewer.close();
+    expect(host.style.position).toBe('absolute');
+  });
+
+  it('rejects invalid setBackgroundColor values', async () => {
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'fullscreen',
+    });
+    await expect(viewer.setBackgroundColor({ color: 'nope' })).rejects.toThrow(/Invalid color/i);
+  });
+
+  it('keeps the default frame color and leaves the inline host unpainted when backgroundColor is omitted', async () => {
+    const host = document.createElement('div');
+    host.id = 'inline-host-test';
+    document.body.appendChild(host);
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'inline',
+      elementId: 'inline-host-test',
+    });
+    const frame = document.querySelector('iframe[title="PDF Viewer"]') as HTMLIFrameElement;
+    expect(frame.style.background).toBe('#111');
+    expect(host.style.background).toBe('');
+  });
+
+  it('reads back the applied color as #aarrggbb and the fullscreen default otherwise', async () => {
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'fullscreen',
+      backgroundColor: '#223344',
+    });
+    await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#ff223344' });
+    await viewer.setBackgroundColor({ color: '#80AABBCC' });
+    await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#80aabbcc' });
+    await viewer.close();
+    await viewer.open({ source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'fullscreen' });
+    await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#eb000000' });
+  });
+
+  it('restores the inline host background on close', async () => {
+    const host = document.createElement('div');
+    host.id = 'inline-host-restore';
+    host.style.background = 'rgb(1, 2, 3)';
+    document.body.appendChild(host);
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'inline',
+      elementId: 'inline-host-restore',
+      backgroundColor: '#223344',
+    });
+    await viewer.setBackgroundColor({ color: '#aabbcc' });
+    await viewer.close();
+    expect(host.style.background).toBe('rgb(1, 2, 3)');
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'inline',
+      elementId: 'inline-host-restore',
+    });
+    expect(host.style.background).toBe('rgb(1, 2, 3)');
+    await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#ff111111' });
+  });
+
+  it('leaves an app background set before any plugin write untouched on close', async () => {
+    const host = document.createElement('div');
+    host.id = 'inline-host-app-owned';
+    document.body.appendChild(host);
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'inline',
+      elementId: 'inline-host-app-owned',
+    });
+    host.style.backgroundColor = 'rgb(4, 5, 6)';
+    await viewer.close();
+    expect(host.style.backgroundColor).toBe('rgb(4, 5, 6)');
+  });
+
+  it('captures the host background right before the first plugin write and keeps its priority', async () => {
+    const host = document.createElement('div');
+    host.id = 'inline-host-priority';
+    document.body.appendChild(host);
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'inline',
+      elementId: 'inline-host-priority',
+    });
+    host.style.setProperty('background-color', 'rgb(7, 8, 9)', 'important');
+    await viewer.setBackgroundColor({ color: '#aabbcc' });
+    await viewer.close();
+    expect(host.style.getPropertyValue('background-color')).toBe('rgb(7, 8, 9)');
+    expect(host.style.getPropertyPriority('background-color')).toBe('important');
+  });
+
+  it.each([
+    'background: var(--surface); background-size: cover',
+    'background-position-x: 25%',
+    'background: var(--surface)',
+    'background: var(--surface) !important',
+  ])('leaves inline declarations untouched throughout the viewer lifecycle: %s', async (css) => {
+    const host = document.createElement('div');
+    host.id = 'inline-host-var';
+    host.style.cssText = '--surface: linear-gradient(yellow, blue) #102030; ' + css;
+    document.body.appendChild(host);
+    const declarations = () =>
+      ['--surface', 'background', 'background-size', 'background-position-x'].map((property) => [
+        host.style.getPropertyValue(property),
+        host.style.getPropertyPriority(property),
+      ]);
+    const original = declarations();
+    await viewer.open({
+      source: SAMPLE_PDF_BASE64,
+      sourceType: 'base64',
+      mode: 'inline',
+      elementId: host.id,
+      backgroundColor: '#223344',
+    });
+    expect(declarations()).toEqual(original);
+    await viewer.setBackgroundColor({ color: '#aabbcc' });
+    expect(declarations()).toEqual(original);
+    await viewer.hide();
+    expect(declarations()).toEqual(original);
+    await viewer.show();
+    expect(declarations()).toEqual(original);
+    await viewer.close();
+    expect(declarations()).toEqual(original);
+    expect(host.childElementCount).toBe(0);
+  });
+
+  describe('inline host background while hidden', () => {
+    const openInline = async (backgroundColor?: string) => {
+      const host = document.createElement('div');
+      host.id = 'inline-host-hidden';
+      host.style.background = 'rgb(1, 2, 3)';
+      document.body.appendChild(host);
+      await viewer.open({
+        source: SAMPLE_PDF_BASE64,
+        sourceType: 'base64',
+        mode: 'inline',
+        elementId: 'inline-host-hidden',
+        backgroundColor,
+      });
+      return host;
+    };
+
+    const backdrop = (host: HTMLElement) => (host.firstElementChild as HTMLElement).style;
+
+    it('hides and shows the viewer backdrop without repainting the host', async () => {
+      const host = await openInline('#223344');
+      expect(backdrop(host).background).toBe('#223344');
+      await viewer.hide();
+      expect(host.style.background).toBe('rgb(1, 2, 3)');
+      await viewer.show();
+      expect(backdrop(host).background).toBe('#223344');
+      await viewer.close();
+      expect(host.style.background).toBe('rgb(1, 2, 3)');
+    });
+
+    it('keeps the updated backdrop hidden until show', async () => {
+      const host = await openInline('#223344');
+      await viewer.hide();
+      expect(backdrop(host).visibility).toBe('hidden');
+      await viewer.setBackgroundColor({ color: '#aabbcc' });
+      expect(host.style.background).toBe('rgb(1, 2, 3)');
+      await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#ffaabbcc' });
+      await viewer.show();
+      expect(backdrop(host).visibility).toBe('visible');
+      expect(backdrop(host).background).toBe('#aabbcc');
+      await viewer.close();
+      expect(host.style.background).toBe('rgb(1, 2, 3)');
+    });
+
+    it('keeps a background the app sets while hidden when closing hidden or after show', async () => {
+      const host = await openInline('#223344');
+      await viewer.hide();
+      host.style.background = 'rgb(4, 5, 6)';
+      await viewer.show();
+      expect(backdrop(host).background).toBe('#223344');
+      await viewer.hide();
+      expect(host.style.background).toBe('rgb(4, 5, 6)');
+      await viewer.close();
+      expect(host.style.background).toBe('rgb(4, 5, 6)');
+    });
+
+    it('never paints the host across hide and show when no color was set', async () => {
+      const host = await openInline();
+      await viewer.hide();
+      await viewer.show();
+      expect(host.style.background).toBe('rgb(1, 2, 3)');
+    });
+  });
 });

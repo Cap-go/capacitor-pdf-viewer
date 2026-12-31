@@ -150,6 +150,15 @@ export interface OpenPdfOptions {
    * @since 8.0.0
    */
   scrollMode?: PdfScrollMode;
+  /**
+   * Background color for the area around and between PDF pages (`#RRGGBB` or `#AARRGGBB`).
+   * When omitted or invalid, Android uses black and iOS uses `systemBackground` (clear in `underWebView`).
+   * On web this colors the backdrop behind the transparent PDF frame without changing the inline host background.
+   *
+   * @platform android, ios, web
+   * @since 9.1.0
+   */
+  backgroundColor?: string;
 }
 
 /**
@@ -190,6 +199,30 @@ export interface SetZoomOptions {
    * Zoom multiplier. `1` is the default fit scale on native.
    */
   scale: number;
+}
+
+/**
+ * Options for {@link PdfViewerPlugin.setBackgroundColor}.
+ *
+ * @since 9.1.0
+ */
+export interface SetBackgroundColorOptions {
+  /**
+   * Hex color (`#RRGGBB` or `#AARRGGBB`) applied around and between PDF pages.
+   */
+  color: string;
+}
+
+/**
+ * Result from {@link PdfViewerPlugin.getViewerBackgroundColor}.
+ *
+ * @since 9.1.0
+ */
+export interface ViewerBackgroundColorResult {
+  /**
+   * Active viewer background as `#AARRGGBB`.
+   */
+  color: string;
 }
 
 /**
@@ -365,6 +398,23 @@ export interface PdfViewerPlugin {
    * @since 8.0.0
    */
   setZoom(options: SetZoomOptions): Promise<void>;
+
+  /**
+   * Set the viewer background color while a PDF is open.
+   *
+   * @since 9.1.0
+   */
+  setBackgroundColor(options: SetBackgroundColorOptions): Promise<void>;
+
+  /**
+   * Read the viewer background color while a PDF is open.
+   *
+   * Native platforms report the color of the PDF canvas. Web reports the color configured through this plugin, or
+   * the viewer default when none was set; it does not inspect styles your app applies to the inline host.
+   *
+   * @since 9.1.0
+   */
+  getViewerBackgroundColor(): Promise<ViewerBackgroundColorResult>;
 
   /**
    * Read the total page count of the open document.
