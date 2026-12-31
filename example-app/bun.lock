@@ -8,7 +8,7 @@
         "@capacitor/android": "^9.0.0",
         "@capacitor/core": "^9.0.0",
         "@capacitor/ios": "^9.0.0",
-        "@capgo/capacitor-native-surface": "^9.0.0",
+        "@capgo/capacitor-native-surface": "^9.1.0",
         "@capgo/capacitor-pdf-viewer": "file:..",
       },
       "devDependencies": {
@@ -38,9 +38,9 @@
 
     "@capacitor/ios": ["@capacitor/ios@9.0.0", "", { "peerDependencies": { "@capacitor/core": "^9.0.0" } }, "sha512-7gpian5iCiUzWNDFbPDEr9Du7cyvgwLR1+bG2gbaow0hyscW1Smg0gihtFtyf4L2ojLy69+1wrgIJYa9RPzQ3Q=="],
 
-    "@capgo/capacitor-native-surface": ["@capgo/capacitor-native-surface@9.0.3", "", { "peerDependencies": { "@capacitor/core": "^9.0.0" } }, "sha512-jZvZPpuZyhQetITzFY2IOaChXf5G08GTFQ4v6ynKh65txjojUgPNoHTn6T1UlKrStfh+KfVv/Jtoq1XfuxJgkg=="],
+    "@capgo/capacitor-native-surface": ["@capgo/capacitor-native-surface@9.1.0", "", { "peerDependencies": { "@capacitor/core": "^9.0.0" } }, "sha512-b3uEWd3f+kG0anErTMM4kHTn3qcyKsY8AN8rtKJnNNZ5COfH+Nz6cW88C38oPyQ3paUSzOM/TYsVp4qJDCu9EQ=="],
 
-    "@capgo/capacitor-pdf-viewer": ["@capgo/capacitor-pdf-viewer@file:..", { "dependencies": { "@capgo/capacitor-native-surface": "^9.0.0" }, "devDependencies": { "@capacitor/android": "^9.0.0", "@capacitor/cli": "^9.0.0", "@capacitor/core": "^9.0.0", "@capacitor/docgen": "^0.3.1", "@capacitor/ios": "^9.0.0", "@eslint/js": "^10.0.1", "@happy-dom/global-registrator": "^20.0.11", "@ionic/prettier-config": "^4.0.0", "@ionic/swiftlint-config": "^2.0.0", "@types/bun": "^1.4.2", "@types/node": "^25.9.1", "eslint": "^10.4.0", "eslint-config-prettier": "^10.1.8", "eslint-plugin-import": "^2.32.0", "husky": "^9.1.7", "playwright-core": "1.66.1", "pngjs": "^7.0.0", "prettier": "^3.8.3", "prettier-plugin-java": "^2.9.2", "prettier-pretty-check": "^0.2.0", "rimraf": "^6.1.3", "rollup": "^4.60.4", "swiftlint": "^2.0.0", "typescript": "^6.0.3", "typescript-eslint": "^8.59.4" }, "peerDependencies": { "@capacitor/core": "^9.0.0" } }],
+    "@capgo/capacitor-pdf-viewer": ["@capgo/capacitor-pdf-viewer@file:..", { "dependencies": { "@capgo/capacitor-native-surface": "^9.1.0" }, "devDependencies": { "@capacitor/android": "^9.0.0", "@capacitor/cli": "^9.0.0", "@capacitor/core": "^9.0.0", "@capacitor/docgen": "^0.3.1", "@capacitor/ios": "^9.0.0", "@eslint/js": "^10.0.1", "@happy-dom/global-registrator": "^20.0.11", "@ionic/prettier-config": "^4.0.0", "@ionic/swiftlint-config": "^2.0.0", "@types/bun": "^1.4.2", "@types/node": "^25.9.1", "eslint": "^10.4.0", "eslint-config-prettier": "^10.1.8", "eslint-plugin-import": "^2.32.0", "husky": "^9.1.7", "playwright-core": "1.66.1", "pngjs": "^7.0.0", "prettier": "^3.8.3", "prettier-plugin-java": "^2.9.2", "prettier-pretty-check": "^0.2.0", "rimraf": "^6.1.3", "rollup": "^4.60.4", "swiftlint": "^2.0.0", "typescript": "^6.0.3", "typescript-eslint": "^8.59.4" }, "peerDependencies": { "@capacitor/core": "^9.0.0" } }],
 
     "@eslint-community/eslint-utils": ["@eslint-community/eslint-utils@4.10.1", "", { "dependencies": { "eslint-visitor-keys": "^3.4.3" }, "peerDependencies": { "eslint": "^6.0.0 || ^7.0.0 || >=8.0.0" } }, "sha512-cuadcxVFE8sDK6iWJbs8Sn0av2Nrh2QSGQhVlBW9AaAHqHwjWsZHT8LJ4hFGPh7ASBV2deFdM7H/DPjulmh8rg=="],
 
