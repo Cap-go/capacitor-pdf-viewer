@@ -2,9 +2,12 @@ appId: app.capgo.pdfviewer
 ---
 - launchApp:
     clearState: true
-- extendedWaitUntil:
-    visible: 'E2E relaunch default'
+- scrollUntilVisible:
+    element:
+      text: 'E2E open with bg'
+    direction: DOWN
     timeout: 90000
+    visibilityPercentage: 100
 - tapOn: 'E2E open with bg'
 - extendedWaitUntil:
     visible: 'E2E: set-bg-while-open ok #ff335577'
@@ -15,9 +18,12 @@ appId: app.capgo.pdfviewer
 - extendedWaitUntil:
     visible: 'E2E: open-with-color ok'
     timeout: 90000
-- extendedWaitUntil:
-    visible: 'E2E open without bg'
+- scrollUntilVisible:
+    element:
+      text: 'E2E open without bg'
+    direction: DOWN
     timeout: 90000
+    visibilityPercentage: 100
 - tapOn: 'E2E open without bg'
 - extendedWaitUntil:
     visible: 'E2E: default-bg verified open'
@@ -26,6 +32,12 @@ appId: app.capgo.pdfviewer
 - extendedWaitUntil:
     visible: 'E2E: open-without-color ok'
     timeout: 90000
+- scrollUntilVisible:
+    element:
+      text: 'E2E invalid colors'
+    direction: DOWN
+    timeout: 90000
+    visibilityPercentage: 100
 - tapOn: 'E2E invalid colors'
 - extendedWaitUntil:
     visible: 'E2E: invalid-color ok'
@@ -34,9 +46,12 @@ appId: app.capgo.pdfviewer
 - stopApp
 - launchApp:
     clearState: false
-- extendedWaitUntil:
-    visible: 'E2E relaunch default'
+- scrollUntilVisible:
+    element:
+      text: 'E2E relaunch default'
+    direction: DOWN
     timeout: 90000
+    visibilityPercentage: 100
 - tapOn: 'E2E relaunch default'
 - extendedWaitUntil:
     visible: 'E2E: relaunch default ok'

@@ -250,3 +250,19 @@ describe('fix-android-namespace', () => {
     expect(run('node', [join(root, 'example-app/scripts/fix-android-namespace.mjs'), dir]).status).toBe(0);
   });
 });
+
+describe('background color Maestro controls', () => {
+  for (const flow of ['auto', 'fullscreen', 'relaunch']) {
+    it(`scrolls to each ${flow} E2E button immediately before tapping it`, () => {
+      const yaml = readFileSync(join(flowsDir, `background-color-${flow}.yaml`), 'utf8');
+      const steps = Bun.YAML.parse(yaml.split('\n---\n')[1]);
+      const taps = steps.filter(step => step.tapOn?.startsWith('E2E '));
+      expect(taps.length).toBeGreaterThan(0);
+      for (const tap of taps) {
+        const scroll = steps[steps.indexOf(tap) - 1].scrollUntilVisible;
+        expect(scroll.element.text).toBe(tap.tapOn);
+        expect(scroll.visibilityPercentage).toBe(100);
+      }
+    });
+  }
+});

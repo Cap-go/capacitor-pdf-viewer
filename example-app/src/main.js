@@ -57,10 +57,19 @@ const invalidateCustomUiOpen = () => {
   demoOpenGeneration += 1;
 };
 
+// Show the test readout only during a Maestro scenario. Ordinary demo controls dismiss it.
+const e2eStack = document.querySelector('.e2e-status-stack');
+document.querySelector('.actions').addEventListener('click', (event) => {
+  if (event.target.closest('button:not([id^="e2e-"])')) {
+    e2eStack.hidden = true;
+  }
+});
+
 const e2eStatus = document.getElementById('e2e-status');
 const e2eNativeBg = document.getElementById('e2e-native-bg');
 
 const setE2eStatus = async (text) => {
+  e2eStack.hidden = false;
   if (e2eStatus) {
     e2eStatus.textContent = text;
   }

@@ -153,7 +153,7 @@ export interface OpenPdfOptions {
   /**
    * Background color for the area around and between PDF pages (`#RRGGBB` or `#AARRGGBB`).
    * When omitted or invalid, Android uses black and iOS uses `systemBackground` (clear in `underWebView`).
-   * On web this colors the viewer host and the embedded browser PDF frame, which keep their default colors when omitted.
+   * On web this colors the viewer backdrop and PDF frame without changing the inline host background.
    *
    * @platform android, ios, web
    * @since 9.1.0

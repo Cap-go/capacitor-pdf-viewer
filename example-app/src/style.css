@@ -1,11 +1,11 @@
 /* Capacitor example app defaults */
 /* Both E2E labels share one fixed stack so they never overlap, even when a failure message wraps. */
-.e2e-status-stack {
+.e2e-status-stack:not([hidden]) {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  z-index: 2147483647;
+  z-index: 10;
   display: flex;
   flex-direction: column;
   pointer-events: none;

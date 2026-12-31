@@ -1,0 +1,86 @@
+// Run after bun run build and bunx playwright-core install chromium --only-shell.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { chromium } from 'playwright-core';
+
+const browser = await chromium.launch({ headless: true });
+try {
+  const page = await browser.newPage();
+  await page.addScriptTag({ path: 'node_modules/@capacitor/core/dist/capacitor.js' });
+  await page.addScriptTag({ path: 'dist/plugin.js' });
+  const source = readFileSync('src/test-fixtures/minimal.pdf').toString('base64');
+  for (const css of [
+    'background: var(--surface); background-size: cover',
+    'background-position-x: 25%',
+    'background: var(--surface)',
+    'background: var(--surface) !important',
+  ]) {
+    const states = await page.evaluate(
+      async ({ css, source }) => {
+        const viewer = window.capacitorPdfViewer.PdfViewer;
+        const host = document.createElement('div');
+        host.id = 'inline';
+        host.style.cssText =
+          'position: static; height: 300px; padding: 10px; --surface: linear-gradient(yellow, blue) #102030; ' + css;
+        document.body.replaceChildren(host);
+        const snapshot = () => {
+          const style = getComputedStyle(host);
+          const layer = host.querySelector('div');
+          const rect = host.getBoundingClientRect();
+          return {
+            background: [
+              style.backgroundImage,
+              style.backgroundColor,
+              style.backgroundSize,
+              style.backgroundPositionX,
+              host.style.getPropertyPriority('background'),
+            ],
+            contained:
+              !layer ||
+              (layer.offsetParent === host &&
+                layer.offsetWidth === host.clientWidth &&
+                layer.offsetHeight === host.clientHeight),
+            color: layer && getComputedStyle(layer).backgroundColor,
+            visible: layer && getComputedStyle(layer).visibility,
+            top: document.elementFromPoint(rect.x + 30, rect.y + 30)?.tagName,
+          };
+        };
+        const states = [snapshot()];
+        await viewer.open({
+          source,
+          sourceType: 'base64',
+          mode: 'inline',
+          elementId: host.id,
+          backgroundColor: '#223344',
+        });
+        states.push(snapshot());
+        await viewer.setBackgroundColor({ color: '#aabbcc' });
+        states.push(snapshot());
+        await viewer.hide();
+        states.push(snapshot());
+        await viewer.show();
+        states.push(snapshot());
+        await viewer.close();
+        states.push(snapshot());
+        return states;
+      },
+      { css, source },
+    );
+    for (const state of states) assert.deepEqual(state.background, states[0].background, css);
+    assert(states.every((state) => state.contained));
+    assert.deepEqual(
+      states.map((s) => s.top),
+      ['DIV', 'IFRAME', 'IFRAME', 'DIV', 'IFRAME', 'DIV'],
+    );
+    assert.deepEqual(
+      states.map((s) => s.visible),
+      [null, 'visible', 'visible', 'hidden', 'visible', null],
+    );
+    assert.equal(states[1].color, 'rgb(34, 51, 68)');
+    assert.equal(states[2].color, 'rgb(170, 187, 204)');
+    assert.equal(states[4].color, states[2].color);
+    console.log('PASS', css);
+  }
+} finally {
+  await browser.close();
+}
