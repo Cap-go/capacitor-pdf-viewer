@@ -3,8 +3,10 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import process from 'node:process';
+import { fileURLToPath, URL } from 'node:url';
 
+import * as Bun from 'bun';
 import { PNG } from 'pngjs';
 
 import { E2E_MARGIN_ZOOM, createCloseGate, waitForColor } from '../../example-app/src/e2e-sync.js';
@@ -140,6 +142,36 @@ describe('post-maestro-checks', () => {
     expect(postCheck('sub.yaml', { 'sub.yaml': '---\n- runFlow: other.yaml\n' }).status).toBe(1);
   });
 
+  it.each([
+    '- takeScreenshot:\n    path: e2e-custom-bg-open',
+    '- takeScreenshot:\n    path: e2e-default-bg-open',
+    '- "takeScreenshot": e2e-custom-bg-open',
+    "- 'takeScreenshot': e2e-default-bg-open",
+    '- "takeScreenshot": { path: e2e-default-bg-open }',
+    "- 'takeScreenshot': { path: e2e-custom-bg-open }",
+    '- "runFlow": other.yaml',
+    "- 'runFlow': other.yaml",
+    '- "runFlow": { file: other.yaml }',
+    "- 'runFlow': { file: other.yaml }",
+    'appId: x\n---\n- repeat:\n    commands:\n      - takeScreenshot: e2e-custom-bg-open',
+    '- takeScreenshot: { path: other, options: [e2e-default-bg-open] }',
+    '- takeScreenshot: { unknown: other }',
+    '- takeScreenshot: { path: 42 }',
+    '- tapOn: [invalid',
+    '',
+    'appId: x\n---\n',
+    '[]',
+  ])('requires screenshots for relevant or uncertain YAML %j', (yaml) => {
+    const result = postCheck('flow.yaml', { 'flow.yaml': yaml });
+    expect(result.output).toContain('Maestro screenshots missing');
+    expect(result.status).toBe(1);
+  });
+
+  it('skips unrelated screenshots in shorthand and map form', () => {
+    const yaml = '- takeScreenshot: login\n- back\n- "takeScreenshot": { path: home }';
+    expect(postCheck('flow.yaml', { 'flow.yaml': yaml }).status).toBe(0);
+  });
+
   it('passes when the promised screenshots exist', () => {
     write(join(dir, 'results/e2e-custom-bg-open.png'), 'custom');
     write(join(dir, 'results/e2e-default-bg-open.png'), 'default');
@@ -265,7 +297,7 @@ describe('background color Maestro controls', () => {
     it(`scrolls to each ${flow} E2E button immediately before tapping it`, () => {
       const yaml = readFileSync(join(flowsDir, `background-color-${flow}.yaml`), 'utf8');
       const steps = Bun.YAML.parse(yaml.split('\n---\n')[1]);
-      const taps = steps.filter(step => step.tapOn?.startsWith('E2E '));
+      const taps = steps.filter((step) => step.tapOn?.startsWith('E2E '));
       expect(taps.length).toBeGreaterThan(0);
       for (const tap of taps) {
         const scroll = steps[steps.indexOf(tap) - 1].scrollUntilVisible;
