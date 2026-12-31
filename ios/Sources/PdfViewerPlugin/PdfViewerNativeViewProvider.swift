@@ -31,7 +31,7 @@ public final class PdfViewerNativeViewProvider: NativeViewProvider {
 
     @MainActor
     public func createView(surfaceId: String, options: [String: String]) -> UIView {
-        let pdfView = PDFView(frame: .zero)
+        let pdfView = PdfRelativeZoomView(frame: .zero)
         pdfView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         pdfView.autoScales = true
         pdfView.displayDirection = .vertical
@@ -97,16 +97,44 @@ public final class PdfViewerNativeViewProvider: NativeViewProvider {
                 if let target = document.page(at: index) {
                     pdfView.go(to: target)
                 }
-                if let requestedZoom, requestedZoom.isFinite, requestedZoom > 0 {
-                    let baseScale = max(pdfView.scaleFactorForSizeToFit, 0.01)
-                    pdfView.autoScales = false
-                    pdfView.scaleFactor = PdfViewer.appliedScale(
-                        relativeZoom: CGFloat(requestedZoom),
-                        baseScale: baseScale
-                    )
+                if let requestedZoom, requestedZoom.isFinite, requestedZoom > 0,
+                   let zoomView = pdfView as? PdfRelativeZoomView {
+                    // Applied once the view has a size; a hidden or unsized element would get a bogus fit scale.
+                    zoomView.pendingRelativeZoom = CGFloat(requestedZoom)
+                    zoomView.setNeedsLayout()
+                    zoomView.layoutIfNeeded()
                 }
             }
         }
+    }
+}
+
+/// `PDFView` that keeps a `zoom` relative to the fit scale. PDFKit stops refitting once `autoScales` is off,
+/// so the scale is reapplied against the new fit whenever the element is resized (rotation, fold, CSS).
+final class PdfRelativeZoomView: PDFView {
+    /// Zoom relative to the fit scale, waiting for a laid-out view with a document.
+    var pendingRelativeZoom: CGFloat?
+    private var fitScale: CGFloat = 0
+    private var lastSize: CGSize = .zero
+
+    override func layoutSubviews() {
+        let oldSize = lastSize
+        super.layoutSubviews()
+        let newSize = bounds.size
+        lastSize = newSize
+        guard newSize.width > 0, newSize.height > 0, document != nil else { return }
+        let fit = scaleFactorForSizeToFit
+        guard fit > 0 else { return }
+        if let zoom = pendingRelativeZoom {
+            pendingRelativeZoom = nil
+            autoScales = false
+            scaleFactor = PdfViewer.appliedScale(relativeZoom: zoom, baseScale: fit)
+        } else if !autoScales, fitScale > 0, PdfSizeTrackingView.isMeaningfulChange(from: oldSize, to: newSize) {
+            // Keeps user pinches: the current scale is carried over relative to the old fit.
+            let relative = PdfViewer.relativeZoom(scaleFactor: scaleFactor, baseScale: fitScale)
+            scaleFactor = PdfViewer.appliedScale(relativeZoom: relative, baseScale: fit)
+        }
+        fitScale = fit
     }
 }
 
