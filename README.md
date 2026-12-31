@@ -295,7 +295,7 @@ See **`example-app/`** (button **Custom UI (toBack)**) for a working demo.
 
 ## Native Surface (`@capgo/capacitor-native-surface`)
 
-Use `PdfViewerSurface` to embed the native PDF viewer inside normal DOM layout with CSS z-index, transforms, and scroll participation via `@capgo/capacitor-native-surface`, which your app must [install directly](#install):
+Use `PdfViewerSurface` to embed the native PDF viewer inside your page via `@capgo/capacitor-native-surface`, which your app must [install directly](#install). Mode A gives full CSS compositing (z-index, transforms, scrolling); Mode B places a real native view, which is same-layer on iOS and a clipped overlay above the WebView on Android, so CSS z-index and transforms do not apply to it there:
 
 - **Mode A (`mode: 'canvas'`, `producer: 'pdf-viewer'`)**: streams hardware-encoded native PDF frames (PDFKit on iOS, Pdfium on Android) directly into a `<canvas>` with pan drag, pinch-to-zoom, `setPage`, `nextPage`, `prevPage`, `setZoom`, and `load`.
 - **Mode B (`mode: 'same-layer'`, `viewType: 'pdf-viewer-view'`)**: mounts a genuine native `PDFView` (iOS) / `PdfViewerView` (Android) synchronized to a DOM element. With `scrollMode: 'single'`, users swipe between pages; `setPage`, `setZoom`, `load` and the other commands only apply to Mode A.

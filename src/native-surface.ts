@@ -15,7 +15,8 @@ import type { PdfScrollMode, PdfSourceType } from './definitions';
  * - `'canvas'` (Mode A): Streams live native PDF pages rendered via PDFKit (iOS) / Pdfium (Android)
  *   into a DOM `<canvas>` with pan, pinch-to-zoom, and full CSS compositing.
  * - `'same-layer'` (Mode B): Mounts a genuine `PDFView` (iOS) / `PdfViewerView` (Android)
- *   via `@capgo/capacitor-native-surface`'s `NativeViewController`.
+ *   via `@capgo/capacitor-native-surface`'s `NativeViewController`. On Android it resolves to a clipped
+ *   overlay above the WebView, so CSS z-index and transforms do not apply to the view.
  */
 export type PdfViewerSurfaceMode = 'canvas' | 'same-layer';
 
@@ -142,7 +143,8 @@ export interface PdfViewerSurfaceOptions {
    */
   autoResize?: boolean;
   /**
-   * Placement strategy for Mode B `'same-layer'` hosting.
+   * Placement strategy for Mode B `'same-layer'` hosting. Android resolves `'same-layer'` to `'overlay'`;
+   * check `resolvedPlacement` after `start()` before relying on DOM content covering the view.
    *
    * @default 'same-layer'
    */

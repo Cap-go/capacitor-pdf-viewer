@@ -25,7 +25,7 @@ enum PdfViewerSurfaceRenderer {
     static let pageMargin: CGFloat = 16.0
 
     static func effectivePageSize(for page: PDFPage) -> CGSize {
-        let bounds = page.bounds(for: .mediaBox)
+        let bounds = page.bounds(for: .cropBox)
         let isRotated = (page.rotation % 180) != 0
         let width = max(1.0, isRotated ? bounds.height : bounds.width)
         let height = max(1.0, isRotated ? bounds.width : bounds.height)
@@ -108,7 +108,7 @@ enum PdfViewerSurfaceRenderer {
         context.clip(to: cgRect)
         context.translateBy(x: cgRect.minX, y: cgRect.minY)
         context.scaleBy(x: drawScale, y: drawScale)
-        page.draw(with: .mediaBox, to: context)
+        page.draw(with: .cropBox, to: context)
         context.restoreGState()
     }
 
