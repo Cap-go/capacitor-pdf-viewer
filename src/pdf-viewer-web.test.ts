@@ -389,11 +389,50 @@ describe('PdfViewerWeb', () => {
     });
     const frame = document.querySelector('iframe[title="PDF Viewer"]') as HTMLIFrameElement;
     const host = frame.parentElement?.parentElement ?? frame.parentElement;
-    expect(frame.style.background).toBe('#223344');
+    expect(frame.style.background).toBe('transparent');
     expect(host?.style.background).toBe('#223344');
     await viewer.setBackgroundColor({ color: '#aabbcc' });
-    expect(frame.style.background).toBe('#aabbcc');
+    expect(frame.style.background).toBe('transparent');
     expect(host?.style.background).toBe('#aabbcc');
+  });
+
+  for (const mode of ['inline', 'fullscreen'] as const) {
+    it(`paints translucent colors once in ${mode} mode on open and update`, async () => {
+      const host = document.createElement('div');
+      host.id = 'inline-alpha';
+      document.body.appendChild(host);
+      const options = { source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode, elementId: host.id } as const;
+      const checkColor = async () => {
+        const layer =
+          mode === 'inline' ? host.querySelector('div') : document.querySelector<HTMLElement>('[role="dialog"]');
+        expect(layer?.style.background).toBe('#00000080');
+        expect(document.querySelector('iframe')?.style.background).toBe('transparent');
+        await expect(viewer.getViewerBackgroundColor()).resolves.toEqual({ color: '#80000000' });
+      };
+      await viewer.open({ ...options, backgroundColor: '#80000000' });
+      await checkColor();
+      await viewer.close();
+      await viewer.open(options);
+      await viewer.setBackgroundColor({ color: '#80000000' });
+      await checkColor();
+    });
+  }
+
+  it('restores inline position and priority unless the application replaces them', async () => {
+    const host = document.createElement('div');
+    host.id = 'inline-position';
+    document.body.appendChild(host);
+    const options = { source: SAMPLE_PDF_BASE64, sourceType: 'base64', mode: 'inline', elementId: host.id } as const;
+    host.style.setProperty('position', 'static', 'important');
+    await viewer.open(options);
+    expect(host.style.position).toBe('relative');
+    await viewer.close();
+    expect(host.style.position).toBe('static');
+    expect(host.style.getPropertyPriority('position')).toBe('important');
+    await viewer.open(options);
+    host.style.position = 'absolute';
+    await viewer.close();
+    expect(host.style.position).toBe('absolute');
   });
 
   it('rejects invalid setBackgroundColor values', async () => {

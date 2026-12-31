@@ -126,6 +126,15 @@ describe('post-maestro-checks', () => {
     },
   );
 
+  it.each(['background-color-auto.yaml # color checks', 'missing.yaml'])(
+    'requires screenshots when relaunch is paired with %s',
+    (entry) => {
+      const result = postCheck(`background-color-relaunch.yaml\n  - ${entry}`, flows);
+      expect(result.output).toContain('Maestro screenshots missing');
+      expect(result.status).toBe(1);
+    },
+  );
+
   it('still requires screenshots when the flows are unknown or use subflows', () => {
     expect(postCheck(null, flows).status).toBe(1);
     expect(postCheck('sub.yaml', { 'sub.yaml': '---\n- runFlow: other.yaml\n' }).status).toBe(1);

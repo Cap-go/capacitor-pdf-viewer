@@ -36,6 +36,7 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
   // CSSOM cannot reliably round-trip a var() shorthand mixed with longhand overrides.
   // Paint behind the iframe without ever writing the application's background declarations.
   private inlineBackdrop: HTMLElement | null = null;
+  private restoreInlinePosition: (() => void) | null = null;
 
   private rejectUnderWebView(options: OpenPdfOptions): void {
     if (options.toBack === true || options.mode === 'underWebView') {
@@ -95,7 +96,8 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
         border: '0',
         width: '100%',
         height: '100%',
-        background: parsedBackground ?? DEFAULT_FRAME_BACKGROUND,
+        // Only the layer behind the frame paints custom colors, including alpha.
+        background: parsedBackground ? 'transparent' : DEFAULT_FRAME_BACKGROUND,
       });
       const parsedArgb = normalizeArgbHex(options.backgroundColor);
 
@@ -110,10 +112,18 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
         }
         target.replaceChildren();
         host = target;
-        Object.assign(host.style, {
-          position: host.style.position && host.style.position !== 'static' ? host.style.position : 'relative',
-          overflow: 'hidden',
-        });
+        const { style } = host;
+        const position = style.position;
+        if (!position || position === 'static') {
+          const priority = style.getPropertyPriority('position');
+          style.setProperty('position', 'relative');
+          this.restoreInlinePosition = () => {
+            if (style.position === 'relative' && !style.getPropertyPriority('position')) {
+              style.setProperty('position', position, priority);
+            }
+          };
+        }
+        style.overflow = 'hidden';
         const backdrop = document.createElement('div');
         Object.assign(backdrop.style, {
           position: 'absolute',
@@ -248,7 +258,7 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     if (!parsed) {
       throw new Error('Invalid color; expected #RRGGBB or #AARRGGBB');
     }
-    this.frame.style.background = parsed;
+    this.frame.style.background = 'transparent';
     const backdrop = this.overlay ?? this.inlineBackdrop;
     if (backdrop) {
       backdrop.style.background = parsed;
@@ -362,6 +372,8 @@ export class PdfViewerWeb extends WebPlugin implements PdfViewerPlugin {
     const revoke = this.revokeUrl;
     this.revokeUrl = null;
     this.inlineBackdrop = null;
+    this.restoreInlinePosition?.();
+    this.restoreInlinePosition = null;
     this.viewerColorArgb = null;
     this.defaultViewerColorArgb = INLINE_DEFAULT_ARGB;
 

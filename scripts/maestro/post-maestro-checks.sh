@@ -10,28 +10,25 @@ find_shot() {
   find "$RESULTS_DIR" -type f -name "${name}*.png" 2>/dev/null | head -n 1
 }
 
-# Print the YAML files of the flows this run selected (the runner stages them in maestro-workspace/config.yaml).
-selected_flows() {
-  local workspace="$RESULTS_DIR/maestro-workspace" entry
-  sed -n 's/^[[:space:]]*-[[:space:]]*//p' "$workspace/config.yaml" 2>/dev/null | tr -d "\"'\r" |
-    while IFS= read -r entry; do
-      # Unquoted on purpose: Maestro flow entries may be globs. IFS is empty, so spaces in paths survive.
-      IFS=
-      for file in "$workspace"/$entry; do
-        [[ ! -f "$file" ]] || printf '%s\n' "$file"
-      done
-    done
-}
-
-FLOW_FILES=()
-while IFS= read -r flow_file; do
-  FLOW_FILES+=("$flow_file")
-done < <(selected_flows)
-
-# Flows without color screenshots (such as the relaunch flow) assert everything in Maestro. When the selected flows
-# can't be determined, or they pull in subflows, keep requiring the screenshots instead of skipping the check.
-if [[ "${#FLOW_FILES[@]}" -gt 0 ]] &&
-  ! grep -Eq '^[[:space:]]*-[[:space:]]*(takeScreenshot:.*e2e-(custom|default)-bg-open|runFlow)' "${FLOW_FILES[@]}"; then
+# Skip only when every selected pattern resolves and no flow requests color shots or invokes subflows.
+if WORKSPACE="$RESULTS_DIR/maestro-workspace" bun --eval '
+  const cwd = process.env.WORKSPACE;
+  try {
+    const { flows } = Bun.YAML.parse(await Bun.file(`${cwd}/config.yaml`).text());
+    if (!Array.isArray(flows) || !flows.length) process.exit(1);
+    for (const entry of flows) {
+      if (typeof entry !== "string" || !entry.trim()) process.exit(1);
+      const files = [...new Bun.Glob(entry).scanSync({ cwd, onlyFiles: true })];
+      if (!files.length) process.exit(1);
+      for (const file of files) {
+        const flow = await Bun.file(`${cwd}/${file}`).text();
+        if (/^\s*-\s*(takeScreenshot:.*e2e-(custom|default)-bg-open|runFlow)/m.test(flow)) process.exit(1);
+      }
+    }
+  } catch {
+    process.exit(1);
+  }
+'; then
   echo "The selected flows take no background color screenshots; skipping the pixel checks."
   exit 0
 fi

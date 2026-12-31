@@ -1,6 +1,7 @@
 // Run after bun run build and bunx playwright-core install chromium --only-shell.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { PNG } from 'pngjs';
 import { chromium } from 'playwright-core';
 
 const browser = await chromium.launch({ headless: true });
@@ -35,6 +36,7 @@ try {
               style.backgroundPositionX,
               host.style.getPropertyPriority('background'),
             ],
+            position: style.position,
             contained:
               !layer ||
               (layer.offsetParent === host &&
@@ -67,6 +69,7 @@ try {
       { css, source },
     );
     for (const state of states) assert.deepEqual(state.background, states[0].background, css);
+    assert.equal(states.at(-1).position, 'static');
     assert(states.every((state) => state.contained));
     assert.deepEqual(
       states.map((s) => s.top),
@@ -81,6 +84,33 @@ try {
     assert.equal(states[4].color, states[2].color);
     console.log('PASS', css);
   }
+  // Use a blank frame to isolate the plugin's paint from the browser's PDF renderer.
+  await page.setViewportSize({ width: 480, height: 320 });
+  await page.evaluate(async (source) => {
+    document.body.style.cssText = 'background: white; margin: 20px';
+    const host = document.createElement('div');
+    host.id = 'inline';
+    host.style.cssText = 'width: 360px; height: 200px; padding: 40px';
+    document.body.replaceChildren(host);
+    await window.capacitorPdfViewer.PdfViewer.open({
+      source,
+      sourceType: 'base64',
+      mode: 'inline',
+      elementId: host.id,
+      backgroundColor: '#80000000',
+    });
+    const frame = host.querySelector('iframe');
+    frame.srcdoc = '<!doctype html><body id="blank"></body>';
+  }, source);
+  await page.frameLocator('iframe').locator('#blank').waitFor({ state: 'attached' });
+  const { data, width } = PNG.sync.read(await page.screenshot());
+  const sample = (x) => {
+    const offset = (160 * width + x) * 4;
+    return Array.from(data.subarray(offset, offset + 3));
+  };
+  assert.deepEqual(sample(40), [127, 127, 127]);
+  assert.deepEqual(sample(240), [127, 127, 127]);
+  console.log('PASS translucent inline background');
 } finally {
   await browser.close();
 }
