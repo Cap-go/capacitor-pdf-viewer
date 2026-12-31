@@ -8,6 +8,9 @@ import CapgoNativeSurfaceCore
 #elseif canImport(CapgoCapacitorNativeSurface)
 import CapgoCapacitorNativeSurface
 #endif
+#if canImport(CapacitorNativeSurfacePlugin)
+import CapacitorNativeSurfacePlugin
+#endif
 
 @objc(PdfViewerPlugin)
 public class PdfViewerPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -41,6 +44,10 @@ public class PdfViewerPlugin: CAPPlugin, CAPBridgedPlugin {
             PdfViewerSurfaceProducer()
         }
         NativeSurfaceRegistry.shared.registerViewProvider(PdfViewerNativeViewProvider.shared)
+        #endif
+        #if canImport(CapacitorNativeSurfacePlugin) || canImport(CapgoCapacitorNativeSurface)
+        // Apps turn this on with plugins.PdfViewer.nativeSurface; they never register NativeSurface themselves.
+        CapacitorNativeSurfacePlugin.ensureRegistered(on: bridge)
         #endif
     }
 

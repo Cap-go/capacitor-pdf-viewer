@@ -18,8 +18,8 @@ buildscript {
 
 apply plugin: 'com.android.library'
 
-// Capacitor only adds Gradle projects for plugins the app depends on directly. Apps that do not install
-// @capgo/capacitor-native-surface themselves still build, without the PdfViewerSurface integration.
+// The sync hook adds this Gradle project when capacitor.config sets plugins.PdfViewer.nativeSurface to true.
+// Without it the plugin still builds, without the PdfViewerSurface integration.
 def nativeSurfaceProject = rootProject.findProject(':capgo-capacitor-native-surface')
 
 android {
@@ -39,6 +39,11 @@ android {
     sourceSets {
         main {
             kotlin.srcDir nativeSurfaceProject != null ? 'src/nativeSurface/kotlin' : 'src/noNativeSurface/kotlin'
+        }
+        test {
+            if (nativeSurfaceProject != null) {
+                kotlin.srcDir 'src/nativeSurfaceTest/kotlin'
+            }
         }
     }
     lint {

@@ -104,7 +104,7 @@ Capacitor 9 needs Node.js 24+, iOS 16+ (Xcode 27) and Android minSdk 26 / compil
 
 No plugin API was removed: the JavaScript API of v9 is the same as v8.
 
-If you use `PdfViewerSurface`, or your iOS project uses CocoaPods, also install `@capgo/capacitor-native-surface` in your app (see [Native Surface](#native-surface-capgocapacitor-native-surface)).
+If you use `PdfViewerSurface`, set `plugins.PdfViewer.nativeSurface: true` in your Capacitor config (see [Install](#install)). Nothing else to install.
 
 ## Foldables, tablets and split screen
 
@@ -116,25 +116,32 @@ The viewer keeps its layout, current page and zoom when the device folds, unfold
 ## Install
 
 ```bash
-npm i @capgo/capacitor-pdf-viewer
-npx cap sync
-```
-
-With Bun:
-
-```bash
 bun add @capgo/capacitor-pdf-viewer
 bunx cap sync
 ```
 
-`PdfViewerSurface` also needs `@capgo/capacitor-native-surface` as a **direct** dependency of your app, because Capacitor only registers plugins listed in the app's own `package.json`:
+`PdfViewer` works out of the box. For `PdfViewerSurface`, turn on Native Surface in your Capacitor config, then sync. Nothing else to install or edit: the sync hook adds the native code on iOS and Android. Apps using only `PdfViewer` leave it off and ship no extra code.
 
-```bash
-npm i @capgo/capacitor-native-surface
-npx cap sync
+```ts
+import type { CapacitorConfig } from '@capacitor/cli';
+import type { PdfViewerConfig } from '@capgo/capacitor-pdf-viewer';
+
+const config: CapacitorConfig = {
+  plugins: {
+    PdfViewer: {
+      nativeSurface: true,
+    } satisfies PdfViewerConfig,
+  },
+};
+
+export default config;
 ```
 
-Without it, Android and iOS (Swift Package Manager) apps still build and `PdfViewer` works as usual, but `PdfViewerSurface.start()` rejects. iOS projects that use CocoaPods must install it in every case, since the podspec depends on it.
+```sh
+bunx cap sync
+```
+
+With it off, `PdfViewerSurface.start()` rejects.
 
 ## iOS setup
 
@@ -293,9 +300,9 @@ await PdfViewer.updateLayout({ x: 0, y: 0, width: 360, height: 640 });
 
 See **`example-app/`** (button **Custom UI (toBack)**) for a working demo.
 
-## Native Surface (`@capgo/capacitor-native-surface`)
+## Native Surface
 
-Use `PdfViewerSurface` to embed the native PDF viewer inside your page via `@capgo/capacitor-native-surface`, which your app must [install directly](#install). Mode A gives full CSS compositing (z-index, transforms, scrolling); Mode B places a real native view, which is same-layer on iOS and a clipped overlay above the WebView on Android, so CSS z-index and transforms do not apply to it there:
+Use `PdfViewerSurface` to embed the native PDF viewer inside your page through Native Surface, turned on with `plugins.PdfViewer.nativeSurface: true` (see [Install](#install)). Mode A gives full CSS compositing (z-index, transforms, scrolling); Mode B places a real native view, which is same-layer on iOS and a clipped overlay above the WebView on Android, so CSS z-index and transforms do not apply to it there:
 
 - **Mode A (`mode: 'canvas'`, `producer: 'pdf-viewer'`)**: streams hardware-encoded native PDF frames (PDFKit on iOS, Pdfium on Android) directly into a `<canvas>` with pan drag, pinch-to-zoom, `setPage`, `nextPage`, `prevPage`, `setZoom`, and `load`.
 - **Mode B (`mode: 'same-layer'`, `viewType: 'pdf-viewer-view'`)**: mounts a genuine native `PDFView` (iOS) / `PdfViewerView` (Android) synchronized to a DOM element. With `scrollMode: 'single'`, users swipe between pages; `setPage`, `setZoom`, `load` and the other commands only apply to Mode A.
