@@ -4,7 +4,7 @@ import UIKit
 
 @objc public class PdfViewer: NSObject {
     @objc public func getPluginVersion() -> String {
-        return "native"
+        return "9.2.0"
     }
 
     /// Infer source type when the caller omits `sourceType`.

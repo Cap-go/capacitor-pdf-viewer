@@ -14,7 +14,7 @@ import android.util.Base64
 class PdfViewer(private val context: Context) {
     private val pdfium = PdfiumCore(context)
 
-    fun getPluginVersion(): String = "native"
+    fun getPluginVersion(): String = "9.2.0"
 
     fun openDocument(
         source: String,
