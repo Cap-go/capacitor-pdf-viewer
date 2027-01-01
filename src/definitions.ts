@@ -30,6 +30,19 @@ export type PdfDisplayMode = 'fullscreen' | 'inline' | 'underWebView';
 export type PdfScrollMode = 'continuous' | 'single';
 
 /**
+ * Capacitor config for `plugins.PdfViewer`.
+ */
+export interface PdfViewerConfig {
+  /**
+   * Compile in `PdfViewerSurface` (built on Native Surface).
+   * Disabled by default. Run `bunx cap sync` and rebuild the native app after changing it.
+   * Nothing else to install: the sync hook adds the native code on iOS and Android.
+   * @default false
+   */
+  nativeSurface?: boolean;
+}
+
+/**
  * Layout rectangle for `underWebView` / `toBack` presentation, in CSS pixels relative to the WebView viewport.
  * Omit width and height to fill the WebView bounds.
  *

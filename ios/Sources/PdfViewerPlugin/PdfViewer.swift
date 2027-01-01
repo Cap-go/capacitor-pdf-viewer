@@ -103,10 +103,26 @@ import UIKit
         headers: [String: String]?,
         password: String?
     ) throws -> PDFDocument {
+        try loadDocument(
+            source: source,
+            sourceType: sourceType,
+            headers: headers,
+            password: password,
+            cancellation: PdfLoadCancellation()
+        )
+    }
+
+    static func loadDocument(
+        source: String,
+        sourceType: String,
+        headers: [String: String]?,
+        password: String?,
+        cancellation: PdfLoadCancellation
+    ) throws -> PDFDocument {
         let data: Data
         switch sourceType {
         case "url":
-            data = try Self.download(urlString: source, headers: headers)
+            data = try Self.download(urlString: source, headers: headers, cancellation: cancellation)
         case "base64":
             data = try Self.decodeBase64(source)
         default:
@@ -125,7 +141,11 @@ import UIKit
         return document
     }
 
-    private static func download(urlString: String, headers: [String: String]?) throws -> Data {
+    private static func download(
+        urlString: String,
+        headers: [String: String]?,
+        cancellation: PdfLoadCancellation
+    ) throws -> Data {
         guard let url = URL(string: urlString) else {
             throw PdfViewerError.invalidSource
         }
@@ -146,7 +166,7 @@ import UIKit
             }
             semaphore.signal()
         }
-        task.resume()
+        try cancellation.start(task)
         semaphore.wait()
         if let resultError {
             throw resultError

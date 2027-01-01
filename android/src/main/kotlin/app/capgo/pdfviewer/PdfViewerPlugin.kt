@@ -48,6 +48,7 @@ class PdfViewerPlugin : Plugin() {
 
     override fun load() {
         implementation = PdfViewer(context)
+        PdfViewerNativeSurface.register(context.applicationContext, bridge)
     }
 
     @PluginMethod

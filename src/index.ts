@@ -7,4 +7,10 @@ const PdfViewer = registerPlugin<PdfViewerPlugin>('PdfViewer', {
 });
 
 export * from './definitions';
+export {
+  PdfViewerSurface,
+  type PdfViewerSurfaceLoadOptions,
+  type PdfViewerSurfaceMode,
+  type PdfViewerSurfaceOptions,
+} from './native-surface';
 export { PdfViewer };

@@ -104,6 +104,8 @@ Capacitor 9 needs Node.js 24+, iOS 16+ (Xcode 27) and Android minSdk 26 / compil
 
 No plugin API was removed: the JavaScript API of v9 is the same as v8.
 
+If you use `PdfViewerSurface`, set `plugins.PdfViewer.nativeSurface: true` in your Capacitor config (see [Install](#install)). Nothing else to install.
+
 ## Foldables, tablets and split screen
 
 The viewer keeps its layout, current page and zoom when the device folds, unfolds or the window resizes. For an edge-to-edge page, add `viewport-fit=cover` to your viewport meta tag and keep your own controls clear of the screen edges with `env(safe-area-inset-*)` padding.
@@ -114,16 +116,32 @@ The viewer keeps its layout, current page and zoom when the device folds, unfold
 ## Install
 
 ```bash
-npm i @capgo/capacitor-pdf-viewer
-npx cap sync
-```
-
-With Bun:
-
-```bash
 bun add @capgo/capacitor-pdf-viewer
 bunx cap sync
 ```
+
+`PdfViewer` works out of the box. For `PdfViewerSurface`, turn on Native Surface in your Capacitor config, then sync. Nothing else to install or edit: the sync hook adds the native code on iOS and Android. Apps using only `PdfViewer` leave it off and ship no extra code.
+
+```ts
+import type { CapacitorConfig } from '@capacitor/cli';
+import type { PdfViewerConfig } from '@capgo/capacitor-pdf-viewer';
+
+const config: CapacitorConfig = {
+  plugins: {
+    PdfViewer: {
+      nativeSurface: true,
+    } satisfies PdfViewerConfig,
+  },
+};
+
+export default config;
+```
+
+```sh
+bunx cap sync
+```
+
+With it off, `PdfViewerSurface.start()` rejects.
 
 ## iOS setup
 
@@ -281,6 +299,63 @@ await PdfViewer.updateLayout({ x: 0, y: 0, width: 360, height: 640 });
 **Web:** `underWebView` / `toBack` is not available in the browser implementation. Use fullscreen or inline on web, or test custom UI on iOS/Android.
 
 See **`example-app/`** (button **Custom UI (toBack)**) for a working demo.
+
+## Native Surface
+
+Use `PdfViewerSurface` to embed the native PDF viewer inside your page through Native Surface, turned on with `plugins.PdfViewer.nativeSurface: true` (see [Install](#install)). Mode A gives full CSS compositing (z-index, transforms, scrolling); Mode B places a real native view, which is same-layer on iOS and a clipped overlay above the WebView on Android, so CSS z-index and transforms do not apply to it there:
+
+- **Mode A (`mode: 'canvas'`, `producer: 'pdf-viewer'`)**: streams hardware-encoded native PDF frames (PDFKit on iOS, Pdfium on Android) directly into a `<canvas>` with pan drag, pinch-to-zoom, `setPage`, `nextPage`, `prevPage`, `setZoom`, and `load`.
+- **Mode B (`mode: 'same-layer'`, `viewType: 'pdf-viewer-view'`)**: mounts a genuine native `PDFView` (iOS) / `PdfViewerView` (Android) synchronized to a DOM element. With `scrollMode: 'single'`, users swipe between pages; `setPage`, `setZoom`, `load` and the other commands only apply to Mode A.
+
+```typescript
+import { PdfViewerSurface } from '@capgo/capacitor-pdf-viewer';
+
+// Mode A: interactive GPU-to-Canvas PDF renderer
+const surface = new PdfViewerSurface(document.querySelector('canvas')!, {
+  mode: 'canvas',
+  source: 'https://example.com/manual.pdf',
+  page: 1,
+  zoom: 1,
+});
+await surface.start();
+
+// start() and load() return before the document is ready. Until then, page commands do nothing, or still
+// apply to the previous document when load() is replacing one.
+async function waitForDocument() {
+  for (;;) {
+    const { result } = await surface.sendCommand('getState');
+    if (result?.ready) return;
+    if (!result?.loading) throw new Error(String(result?.status ?? 'PDF surface is not running'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+await waitForDocument();
+await surface.nextPage();
+await surface.setZoom(1.5);
+
+// Call this when the view goes away. It cancels a download that is still in flight, and discards the result of
+// any other load that finishes later. Replacing a document with load() does the same for the previous load.
+async function onDestroy() {
+  await surface.stop();
+}
+
+// Mode B: genuine native PDFView / PdfViewerView same-layer host
+const nativeView = new PdfViewerSurface(document.getElementById('pdf-slot')!, {
+  mode: 'same-layer',
+  source: 'https://example.com/manual.pdf',
+  scrollMode: 'continuous',
+});
+await nativeView.start();
+```
+
+### Resizing and rotation
+
+- **Mode A on iOS**: the stream follows the canvas size (`autoResize`, on by default).
+- **Mode A on Android**: the stream keeps the size it was started with, even with `autoResize`, because `@capgo/capacitor-native-surface` does not resize the Android video encoder. After a rotation or another aspect ratio change:
+  - Set `object-fit: contain` on your `<canvas>` so the page is letterboxed instead of stretched. If you pass a container element, the canvas created inside it already has this style. While letterboxed, drags and pinches are still measured against the whole canvas element, so panning may not track the finger exactly.
+  - To fill the new size, call `await surface.stop()` then `await surface.start()`. This reopens the document, page and zoom passed to the constructor. To keep the user's position, read `page` and `zoom` with `sendCommand('getState')` before stopping, then call `setPage` and `setZoom` once the document is ready again. If you set a fixed `width` and `height`, create a new `PdfViewerSurface` with the new values instead.
+- **Mode B (`same-layer`)**: the native view resizes with its DOM element on both platforms. Prefer it when the layout changes size often.
 
 <!-- capgo-related-plugins:start -->
 ## Related Capgo Plugins
@@ -864,7 +939,9 @@ When omitted, the plugin infers the type from the string shape.
 
 Construct a type with a set of properties K of type T
 
-<code>{ [P in K]: T; }</code>
+<code>{
+ [P in K]: T;
+ }</code>
 
 
 #### PdfDisplayMode
