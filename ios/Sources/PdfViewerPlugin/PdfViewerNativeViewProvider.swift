@@ -121,8 +121,10 @@ final class PdfRelativeZoomView: PDFView {
         let oldSize = lastSize
         super.layoutSubviews()
         let newSize = bounds.size
+        guard newSize.width > 0, newSize.height > 0 else { return }
+        // Zero sizes (hidden or collapsed) are skipped so the next real size compares against the last real one.
         lastSize = newSize
-        guard newSize.width > 0, newSize.height > 0, document != nil else { return }
+        guard document != nil else { return }
         let fit = scaleFactorForSizeToFit
         guard fit > 0 else { return }
         if let zoom = pendingRelativeZoom {
