@@ -120,7 +120,7 @@ bun add @capgo/capacitor-pdf-viewer
 bunx cap sync
 ```
 
-`PdfViewer` works out of the box. For `PdfViewerSurface`, turn on Native Surface in your Capacitor config, then sync. Nothing else to install or edit: the sync hook adds the native code on iOS (Swift Package Manager) and Android. Apps using only `PdfViewer` leave it off and ship no extra code.
+`PdfViewer` works out of the box. For `PdfViewerSurface`, turn on Native Surface in your Capacitor config, then sync. Nothing else to install or edit: the sync hook adds the native code on iOS and Android. Apps using only `PdfViewer` leave it off and ship no extra code.
 
 ```ts
 import type { CapacitorConfig } from '@capacitor/cli';
@@ -142,16 +142,6 @@ bunx cap sync
 ```
 
 With it off, `PdfViewerSurface.start()` rejects.
-
-On iOS the sync hook configures Swift Package Manager, the Capacitor 9 default. CocoaPods apps opt in by hand: add the `NativeSurface` subspec and Native Surface to `ios/App/Podfile`, outside the generated `capacitor_pods` block, then run `bunx cap sync ios`:
-
-```ruby
-target 'App' do
-  capacitor_pods
-  pod 'CapgoCapacitorPdfViewer/NativeSurface', :path => '../../node_modules/@capgo/capacitor-pdf-viewer'
-  pod 'CapgoCapacitorNativeSurface', :path => '../../node_modules/@capgo/capacitor-native-surface'
-end
-```
 
 ## iOS setup
 
